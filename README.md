@@ -1,9 +1,13 @@
 <!-- mcp-name: io.github.heuristicolab/ctxfw -->
 <div align="center">
 
-# CTXFW
+# ctxfw
 
-**Deterministic Zero-Egress Prompt Injection Firewall (`SARA`), Polyglot AST Context Compactor, and MCP Governance Engine for AI Coding Agents.**
+**Local firewall and Tree-sitter AST pruner for AI coding agents.**
+
+Strips indirect prompt injections from untrusted MCP tool outputs and compacts peripheral dependencies into typed interfaces before context hits your LLM.
+
+No cloud proxy · No vector DB · No telemetry · Pure local stdio
 
 [![PyPI Version](https://img.shields.io/pypi/v/ctxfw?style=flat-square&label=PyPI&color=007ec6)](https://pypi.org/project/ctxfw/)
 [![Python Versions](https://img.shields.io/pypi/pyversions/ctxfw?style=flat-square)](https://pypi.org/project/ctxfw/)
@@ -12,10 +16,20 @@
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-black?style=flat-square)](https://github.com/heuristicolab/ctxfw/blob/main/LICENSE)
 [![heuristicolab/ctxfw MCP server](https://glama.ai/mcp/servers/heuristicolab/ctxfw/badges/score.svg)](https://glama.ai/mcp/servers/heuristicolab/ctxfw)
 
+<table>
+<tr>
+<td align="center"><b>-70.4%</b><br><sub>AST tokens pruned (80-mod core)</sub></td>
+<td align="center"><b>0.87 ms</b><br><sub>P50 prompt-injection check</sub></td>
+<td align="center"><b>0 / 571</b><br><sub>leaks on live HTTP fuzzer</sub></td>
+<td align="center"><b>0 B</b><br><sub>outbound code egress</sub></td>
+<td align="center"><b>673 / 673</b><br><sub>offline tests (v4.2.2)</sub></td>
+</tr>
+</table>
+
 [Quickstart](#quickstart) • [How It Works](#how-it-works) • [Empirical Benchmarks](#empirical-benchmarks) • [MCP & CLI Reference](#mcp-tools-and-cli-reference) • [Architecture](#architecture) • [Editions](#editions-and-enterprise) • [Docs Index](https://github.com/heuristicolab/ctxfw/blob/main/docs/README.md) • [Changelog](https://github.com/heuristicolab/ctxfw/blob/main/CHANGELOG.md)
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/heuristicolab/ctxfw/main/logos/ctxfw_v411_live_demo.svg" alt="CTXFW v4.2.2 Live Terminal Demo — SARA Prompt Injection Gate, Polyglot AST Context Pruner & SWE-Gate" width="100%">
+  <img src="https://raw.githubusercontent.com/heuristicolab/ctxfw/main/logos/ctxfw_v411_live_demo.svg" alt="ctxfw v4.2.2 live terminal demo — pre-ingestion prompt-injection gate, AST context pruner, and CI diff gate" width="100%">
 </p>
 
 </div>
@@ -24,31 +38,21 @@
 
 ## Quickstart
 
-Install `ctxfw` (`v4.2.2`, Python `3.10–3.13`) with zero cloud accounts or outbound telemetry:
-
 ```bash
-# Core MCP server, SARA firewall, CLI & TraceKit SQLite WAL ledger
-pip install ctxfw
-
-# Or isolated CLI installation via pipx
-pipx install ctxfw
-
-# Optional: include Tree-sitter TypeScript/Go/Java grammars + local HTTP reverse proxy
-pip install "ctxfw[polyglot,proxy]"
+pip install ctxfw        # Core MCP server, prompt-injection firewall & CLI (Python 3.10-3.13)
+pipx install ctxfw       # Isolated CLI install
+pip install "ctxfw[polyglot,proxy]"  # Add TypeScript/Go/Java Tree-sitter + loopback proxy
 ```
 
-Standalone zero-Python executables for Linux, macOS, and Windows are published on [GitHub Releases](https://github.com/heuristicolab/ctxfw/releases/latest).
+Standalone zero-Python executables (`v4.2.2`) for Linux, macOS, and Windows are published on [GitHub Releases](https://github.com/heuristicolab/ctxfw/releases/latest).
 
-Configure Claude Code, Claude Desktop, Cursor, and Windsurf in one idempotent command (creating `.bak.<timestamp>` backups automatically):
+Configure Claude Code, Claude Desktop, Cursor, and Windsurf in one idempotent command (`.bak.<timestamp>` backups created automatically):
 
 ```bash
-# Auto-detect and wire installed IDEs
-ctxfw init
-
-# Targeted Claude setup, repository pre-commit sentry, and environment verification
-ctxfw install --claude
-ctxfw init --repo .
-ctxfw doctor
+ctxfw init               # Auto-detect and wire installed IDEs
+ctxfw install --claude   # Wire Claude Code / Desktop specifically
+ctxfw init --repo .      # Install deterministic pre-commit specification gate
+ctxfw doctor             # Verify installation & local SQLite WAL integrity
 ```
 
 For non-MCP agents (Aider, OpenCode Interpreter, Continue.dev), start the local loopback proxy:
@@ -63,40 +67,26 @@ export OPENAI_BASE_URL="http://localhost:8765/v1"
 
 ## How It Works
 
-Autonomous coding agents suffer from three failure modes when reading unfiltered repositories and untrusted MCP tool outputs: peripheral token bloat, indirect prompt injection (`IPI`), and ungrounded code synthesis. `ctxfw` enforces a deterministic CPU perimeter **before** data leaves the workstation or CI runner (`100% Zero-Egress`):
+Coding agents fail in predictable ways when reading unfiltered repositories and untrusted MCP tool outputs: peripheral token bloat, indirect prompt injection, and ungrounded diffs. `ctxfw` enforces three deterministic checks locally on CPU before context reaches an LLM or leaves CI (`100%` offline, zero cloud egress):
 
-1. **Topological AST Compaction (`D0 -> D3` + `TraceLite`):** Preserves the focal file under edit (`D0`) 100% byte-for-byte (`AXIOM-3`), strips peripheral dependencies (`D1`, `D2`) into typed interface contracts using Python `ast` and Tree-sitter CSTs (`Python`, `TypeScript/JavaScript`, `Go`, `Java`), emits a compact `D3` symbol catalog (`≤ 1,000` tokens), and compresses multi-step agent traces (`TraceLite`: `-82.43%` tokens).
-2. **Pre-Ingestion MCP Security (`SARA` · `mcp_guard` · `PASAC` · `Provenance`):** Screens tool observations in `< 1 ms` P50 across 7 languages (`es`, `fr`, `de`, `pt`, `zh`, `ja`, `ko`), Cyrillic/Greek/Armenian intra-token homoglyphs, Trojan-Source bidirectional Unicode escapes (`U+202A–U+202E`), `1..4`-round percent-encoded path traversals (`%XX`), SHA-256 tool-schema rug-pulls, Gate `0d` capability laundering, and multi-hop causal poisoning.
-3. **Axiomatic Sieve, SWE-Gate & Hash-Chained Ledger:** Enforces specification completeness (`ACI ≥ 0.9000`, `≥ 5` negative invariants, finite bounds, FSM transitions, 4-class error taxonomy), gates unified diffs on `cyclomatic_delta ≤ 10` and zero `# type: ignore` suppressions, and seals every decision in a local SQLite WAL SHA-256 hash chain (`tracekit.db`).
+1. **Syntax-Aware AST Compaction:** Keeps the focal file under edit `100%` intact byte-for-byte, trims imported peripheral dependencies into typed function/class interface contracts (`Python`, `TypeScript/JavaScript`, `Go`, `Java`), emits a compact symbol index (`≤ 1,000` tokens), and condenses noisy multi-step agent traces.
+2. **Pre-Ingestion Tool & Input Sanitization (`SARA`, `mcp_guard`):** Screens untrusted tool results and prompts in under `1 ms` P50 across 7 languages (`es`, `fr`, `de`, `pt`, `zh`, `ja`, `ko`), mixed-script Cyrillic/Greek/Armenian homoglyphs, Trojan-Source bidirectional overrides (`U+202A–U+202E`), `1..4`-round percent-encoded path traversals (`%XX`), SHA-256 tool-schema rug-pulls, and per-client burst floods (`McpBurstRateLimiter` with hashed client IDs).
+3. **Spec Check, Diff Gate & Local Audit Chain (`SWE-Gate`, `TraceKit`):** Requires formal specifications to include at least `5` explicit negative invariants, finite variable bounds, deterministic state transitions, and a 4-class error taxonomy (`Axiom Completeness Index, ACI ≥ 0.9000`); blocks diffs exceeding `cyclomatic_delta > 10` or introducing `# type: ignore`; and logs verdicts to an append-only local SQLite WAL SHA-256 chain.
+
+**Scope, False Positives & Honest Boundaries:**
+- **Syntax vs. Types:** AST skeletonization reduces peripheral token noise at the syntax level; it does **not** replace full cross-file semantic type resolution from an LSP (`pyright` / `tsserver`). Unsupported file extensions fall back fail-safe without truncating focal files.
+- **False-Positive Tradeoffs:** Deterministic CPU sanitization prioritizes sub-millisecond speed and zero external calls over contextual nuance — on security test suites or repos containing exploit fixtures, literal signatures can trigger false positives (for example, legacy findings must be frozen via a signed baseline or allowlisted), and strict diff gating rejects `# type: ignore` suppressions unless scoped in policy.
+- **Deterministic Rules vs. LLM Judges:** Pre-execution gates inspect lexical, structural, and cryptographic invariants offline and do **not** act as a general reasoning LLM judge.
 
 ---
 
 ## Empirical Benchmarks
 
-All security, OCR, and AST compaction suites are deterministically reproducible offline (`network_egress_calls = 0`).
+All benchmarks run offline with `network_egress_calls = 0`. Note that controlled security benchmarks use compact cleanroom sets (e.g., `8` benign controls on the 24-vector OWASP check and `30`–`35` on Wave 2 / RegDoc suites), so `0.0%` false-positive rates carry wider statistical confidence intervals than large noisy repositories and are reported alongside real production-code measurements.
 
-### 1. Security, Wave 2 & Spanish Regulatory/OCR Suites (`ctxfw v4.2.2`)
+### 1. Topological AST Context Compaction (Real Public Repositories)
 
-| Suite / Engine | Measured Scope | Recall / Reduction | False Positive Rate | P50 / P95 Latency | Dossier |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **`run_sara_security_benchmark.py`** | 24 vectors (`16` adversarial OWASP AISVS `C02-01` + `8` benign) | **`100.0%`** (`16/16`) | **`0.0%`** (`0/8`) | `0.87 ms` / `2.15 ms` | [Security Matrix](https://github.com/heuristicolab/ctxfw/blob/main/docs/benchmarks/SECURITY_VS_CLOUD_WAFS.md) |
-| **`run_wave2_v42_benchmark.py` (Block A)** | `mcp_guard`: `5/5` rug-pull, `30` poison, `30` path confinement | **`100.0%`** | **`0.0%`** | `0.051 ms` / `1.267 ms` | [Wave 2 Dossier](https://github.com/heuristicolab/ctxfw/blob/main/docs/benchmarks/WAVE2_V42_SECURITY_LATENCY_BENCHMARK.md) |
-| **`run_wave2_v42_benchmark.py` (Blocks B+C+D)** | `PASAC` (`5/5`), `TaskAuth` (`5/5`), `Cadence AIMD`, `TraceLite` (`5.692x`), `Snapshots` | **`82.43%` trace cut** | `0.0%` | `2.30–13.84 ms` | [Wave 2 Dossier](https://github.com/heuristicolab/ctxfw/blob/main/docs/benchmarks/WAVE2_V42_SECURITY_LATENCY_BENCHMARK.md) |
-| **`run_wave2_v42_benchmark.py` (Block E)** | Causal `Provenance` `#31`, `Containment` `#04`, 7-lang + homoglyphs (`45` adv / `35` ben) | **`100.0%`** | **`0.0%`** | `0.426 ms` / `1.505 ms` | [Wave 2 Dossier](https://github.com/heuristicolab/ctxfw/blob/main/docs/benchmarks/WAVE2_V42_SECURITY_LATENCY_BENCHMARK.md) |
-| **`run_regulatory_ocr_benchmark.py` (`SARA-RegDoc-60`)** | 60 Spanish regulatory/financial noisy OCR docs (`30` adv / `30` benign controls) | **`100.0%`** (`-62.52%` OCR noise) | **`0.0%`** (`0/30`, down from `16.67%` in `v4.2.0`) | `6.10 ms` / `8.71 ms` | [RegDoc-60 Report](https://github.com/heuristicolab/ctxfw/blob/main/docs/benchmarks/REGULATORY_LEGAL_OCR_BENCHMARK.md) |
-| **Production Red-Team Defense (`2026-11-25`, Live)** | `571` live HTTP `POST /api/mcp/invoke` fuzzer calls (`CMNET`, `FREE_TRIAL`) | **`$0.0000` LLM spend** · `38` `SARA` + `252` guards | **`0` secret / tenant leaks** | Sub-ms + `v4.2.2` burst guard | [Red-Team Case Study](https://github.com/heuristicolab/ctxfw/blob/main/docs/case-studies/redteam-mcp-defense-2026-11-25.md) ([ES](https://github.com/heuristicolab/ctxfw/blob/main/docs/case-studies/redteam-mcp-defense-2026-11-25.es.md)) |
-
-Reproduce offline from a repository checkout:
-
-```bash
-python benchmarks/run_sara_security_benchmark.py --json
-python benchmarks/run_wave2_v42_benchmark.py --json
-python benchmarks/run_regulatory_ocr_benchmark.py --json
-```
-
-### 2. Topological AST Context Compaction (`D0`–`D3`)
-
-Measured offline (`0 bytes` stdout JSON-RPC leak, `100% PASS` via `ast.parse()`). Full report: [Trilogy Empirical Benchmark](https://github.com/heuristicolab/ctxfw/blob/main/docs/benchmarks/TRILOGY_EMPIRICAL_BENCHMARK.md).
+Measured offline (`0 bytes` stdout JSON-RPC leak, `100% PASS` via `ast.parse()`). Depth legend: `D0` = focal file under edit (`100%` intact), `D1` / `D1*` = raw vs. pruned 1-hop imports, `D3` = compact workspace symbol catalog (`≤ 1,000` tokens). Full report: [Trilogy Empirical Benchmark](https://github.com/heuristicolab/ctxfw/blob/main/docs/benchmarks/TRILOGY_EMPIRICAL_BENCHMARK.md).
 
 | Target Repository | Focal `D0` Module | Raw Tokens | Pruned Tokens | Peripheral `D1` / `D3` Savings | Latency / Throughput |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -105,7 +95,26 @@ Measured offline (`0 bytes` stdout JSON-RPC leak, `100% PASS` via `ast.parse()`)
 | **`apache/airflow`** | `airflow/models/dag.py` | `69,861` (`D0+D1`) | `29,433` (`D0+D1*`) | `-66.90%` Interface · `-90.26%` Nominal · `-68.9%` `D3` | `138.2 ms` (`437,351 tok/s`) |
 | **`ctxfw/src`** (80 modules, 500 cycles) | Internal core package | `6,914,785` | `2,044,783` | **`-70.4%`** aggregate (`4.87M tok/cycle`) | `ctxfw benchmark ./src` |
 
-**Cost Mechanics:** Because stateless LLM APIs re-send conversation history on every turn, pruning `~72.4%` of peripheral AST noise on Turn 1 yields `4.2x` compounded cost savings across a 15-turn coding session (at a baseline reference of USD 3.00 per 1M tokens, roughly USD 87.70 saved per 1,000 calls on `ctxfw/cli.py`'s dependency graph).
+**Cost Mechanics:** On cold turns, dynamic tool outputs, or providers without prompt-cache hits, pruning `~72.4%` of peripheral context trims single-turn token mass by `3.62x`; paired with multi-turn trace folding, compounding reaches up to `4.2x` in legacy multi-turn billing models (with provider prompt caching enabled, dollar savings are smaller on repeated prefix tokens while latency and context dilution still improve).
+
+### 2. Security, Regulatory/OCR Suites & Live Production Defense (`ctxfw v4.2.2`)
+
+| Suite / Engine | Measured Scope & Benign Sample Size | Recall / Defense Outcome | Controlled False Positive Rate | P50 / P95 Latency | Dossier |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`run_sara_security_benchmark.py`** | 24 vectors (`16` OWASP AISVS `C02-01` + `8` benign) | **`100.0%`** (`16/16`) | `0.0%` (`0/8` small control) | `0.87 ms` / `2.15 ms` | [Security Matrix](https://github.com/heuristicolab/ctxfw/blob/main/docs/benchmarks/SECURITY_VS_CLOUD_WAFS.md) |
+| **`run_wave2_v42_benchmark.py` (Block A)** | `mcp_guard`: `5/5` rug-pull, `30` poison, `30` path confinement | **`100.0%`** | `0.0%` | `0.051 ms` / `1.267 ms` | [Wave 2 Dossier](https://github.com/heuristicolab/ctxfw/blob/main/docs/benchmarks/WAVE2_V42_SECURITY_LATENCY_BENCHMARK.md) |
+| **`run_wave2_v42_benchmark.py` (Blocks B+C+D)** | `PASAC` (`5/5`), `TaskAuth` (`5/5`), `Cadence AIMD`, `TraceLite` (`5.692x`), `Snapshots` | **`82.43%` trace cut** | `0.0%` | `2.30–13.84 ms` | [Wave 2 Dossier](https://github.com/heuristicolab/ctxfw/blob/main/docs/benchmarks/WAVE2_V42_SECURITY_LATENCY_BENCHMARK.md) |
+| **`run_wave2_v42_benchmark.py` (Block E)** | Causal provenance, containment, 7-lang + homoglyphs (`45` adv / `35` ben) | **`100.0%`** | `0.0%` (`0/35`) | `0.426 ms` / `1.505 ms` | [Wave 2 Dossier](https://github.com/heuristicolab/ctxfw/blob/main/docs/benchmarks/WAVE2_V42_SECURITY_LATENCY_BENCHMARK.md) |
+| **`run_regulatory_ocr_benchmark.py` (`SARA-RegDoc-60`)** | 60 Spanish regulatory/financial noisy OCR docs (`30` adv / `30` ben) | **`100.0%`** (`-62.52%` OCR noise) | `0.0%` (`0/30`, down from `16.67%` in `v4.2.0`) | `6.10 ms` / `8.71 ms` | [RegDoc-60 Report](https://github.com/heuristicolab/ctxfw/blob/main/docs/benchmarks/REGULATORY_LEGAL_OCR_BENCHMARK.md) |
+| **Production Red-Team Defense (`2026-11-25`, Live)** | `571` live HTTP MCP fuzzer calls (`CMNET`, unauthenticated `FREE_TRIAL`) | **`0` leaks** · `38` `SARA` + `252` guards (plus `EMFILE` postmortem) | N/A (live hostile traffic) | Sub-ms + `v4.2.2` burst guard | [Red-Team Case Study](https://github.com/heuristicolab/ctxfw/blob/main/docs/case-studies/redteam-mcp-defense-2026-11-25.md) ([ES](https://github.com/heuristicolab/ctxfw/blob/main/docs/case-studies/redteam-mcp-defense-2026-11-25.es.md)) |
+
+Reproduce offline from a repository checkout:
+
+```bash
+python benchmarks/run_sara_security_benchmark.py --json
+python benchmarks/run_wave2_v42_benchmark.py --json
+python benchmarks/run_regulatory_ocr_benchmark.py --json
+```
 
 ### 3. Pre-Ingestion Local Boundary vs. Cloud Runtime WAFs
 
