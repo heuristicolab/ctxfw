@@ -3,7 +3,7 @@
 
 > **Project:** `ctxfw` (Local Context Firewall & Tree-sitter AST Pruner)  
 > **Release:** `v4.2.2` (Apache-2.0)  
-> **Verification:** `673 / 673` offline tests passing · `0 B` outbound network egress in data plane  
+> **Verification:** `743 / 743` offline tests passing · `0 B` outbound network egress in data plane  
 > **Skill Definition:** [`skills/ctxfw/SKILL.md`](skills/ctxfw/SKILL.md) (mirrored in [`.claude/skills/ctxfw/SKILL.md`](.claude/skills/ctxfw/SKILL.md))
 
 ---
@@ -91,7 +91,7 @@ For developers modifying `ctxfw` itself:
 
 ```bash
 pip install -e ".[test]"
-pytest tests/ -v --tb=short   # 673 / 673 offline tests passing on v4.2.2
+pytest tests/ -v --tb=short   # 743 / 743 offline tests passing on v4.2.2
 ctxfw ci                      # Repository perimeter gatekeeper & FinOps audit
 ctxfw init --repo .           # Optional: install SPEC.axioms.md and pre-commit sentry
 ```

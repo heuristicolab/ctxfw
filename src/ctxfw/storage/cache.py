@@ -4,6 +4,7 @@ manifest_hash: 837e90a0d2d97f569f7190da2652d4e578efadf86b71d4a5c3020c6e16bf5bd3
 manifest_hash_v41_multirepo: 73a24a0ac04e9142a8ce9684758e0e947583f8bb96d8884503482686d6aba6e5
 manifest_hash_wave1c: 00743e30ed7cee52140a1538a8622aeccb12a6c524adc80d875ab067bd39f762
 manifest_hash_hardening_c1: aad104b6b66067be4bcce9ec6297c4de2822cf1d3c38a76e79e04cf147f62dd9
+manifest_hash_owasp_hardening_2026: ba986ce587710bf2028b112340c229f639fd2fbcb6be7751ac96b4dfe623ad19
 
 Isolates storage paths into standard OS-specific directories (%LOCALAPPDATA%, ~/.cache, etc.)
 while preserving hermetic override capabilities (e.g. :memory: or custom paths for testing).
@@ -268,16 +269,58 @@ class LocalSemanticCache:
         conn.commit()
 
     @staticmethod
+    def _validate_scope_component(name: str, value: Optional[str]) -> Optional[str]:
+        """Validate optional multi-tenant cache isolation component (1..128 chars, no control chars)."""
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError(f"{name} must be a string or None")
+        stripped = value.strip()
+        if not stripped or len(stripped) > 128:
+            raise ValueError(f"{name} length must be between 1 and 128 characters")
+        if re.search(r"[\x00-\x1f\x7f]", stripped):
+            raise ValueError(f"{name} shall never contain NUL or control characters")
+        return stripped
+
+    @staticmethod
     def generate_key(
         source_code: str,
         rules_version: str,
         strip_docs: bool,
         depth: str = "interface",
         language: str = "python",
+        *,
+        tenant_id: Optional[str] = None,
+        project_id: Optional[str] = None,
+        acl_scope: Optional[str] = None,
     ) -> str:
+        """Generate deterministic SHA-256 cache key with optional multi-tenant scope isolation."""
+        depth_str = depth.value if hasattr(depth, "value") else str(depth)
         lang_str = language.value.lower() if hasattr(language, "value") else str(language).lower()
-        payload = f"{source_code}|{rules_version}|{strip_docs}|{depth}|{lang_str}"
-        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+        if tenant_id is None and project_id is None and acl_scope is None:
+            payload = f"{source_code}|{rules_version}|{strip_docs}|{depth_str}|{lang_str}"
+            return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+        v_tenant = LocalSemanticCache._validate_scope_component("tenant_id", tenant_id)
+        v_project = LocalSemanticCache._validate_scope_component("project_id", project_id)
+        v_acl = LocalSemanticCache._validate_scope_component("acl_scope", acl_scope)
+        scoped_payload = json.dumps(
+            [
+                "CTXFW_SCOPED_KEY_V1",
+                source_code,
+                rules_version,
+                bool(strip_docs),
+                depth_str,
+                lang_str,
+                v_tenant,
+                v_project,
+                v_acl,
+            ],
+            separators=(",", ":"),
+            ensure_ascii=True,
+        )
+        return hashlib.sha256(scoped_payload.encode("utf-8")).hexdigest()
 
     def get(self, cache_key: str) -> Optional[OptimizationResultDTO]:
         if cache_key in self._l1_cache:

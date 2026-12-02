@@ -1,3 +1,4 @@
+# manifest_hash: ba986ce587710bf2028b112340c229f639fd2fbcb6be7751ac96b4dfe623ad19
 """
 src/ctxfw/storage/telemetry.py — Sovereign Telemetry Ledger & FinOps Aggregator (v3.5.0)
 Stores anonymous telemetry records in SQLite WAL mode with strict concurrency guarantees (PRAGMA busy_timeout = 5000),
@@ -291,12 +292,17 @@ async def push_telemetry_heartbeat(
     endpoint_url: str,
     ledger: Optional[TelemetryLedger] = None,
     client: Optional[httpx.AsyncClient] = None,
+    allow_loopback: bool = False,
 ) -> int:
     """
     Asynchronous heartbeat to the central telemetry push endpoint.
-    Guarantees Offline Resilience: if the central endpoint is unreachable,
-    metrics are retained in SQLite WAL and will synchronize on the next heartbeat.
+    Enforces SSRF validation fail-closed before any outbound HTTP call, while
+    guaranteeing offline resilience on transient network errors.
     """
+    from ctxfw.security.ssrf_guard import validate_outbound_url
+
+    validated_url = validate_outbound_url(endpoint_url, allow_loopback=allow_loopback)
+
     if httpx is None:
         # Silent fail-open in minimal environments without network dependencies
         return 0
@@ -318,7 +324,7 @@ async def push_telemetry_heartbeat(
         should_close = True
 
     try:
-        resp = await active_client.post(endpoint_url, json=payload)
+        resp = await active_client.post(validated_url, json=payload)
         if resp.status_code == 200:
             active_ledger.mark_as_synced(record_ids)
             return len(record_ids)
@@ -334,8 +340,13 @@ async def push_telemetry_heartbeat(
 def push_telemetry_heartbeat_sync(
     endpoint_url: str,
     ledger: Optional[TelemetryLedger] = None,
+    allow_loopback: bool = False,
 ) -> int:
-    """Synchronous version for CLI execution."""
+    """Synchronous version for CLI execution with fail-closed SSRF validation."""
+    from ctxfw.security.ssrf_guard import validate_outbound_url
+
+    validated_url = validate_outbound_url(endpoint_url, allow_loopback=allow_loopback)
+
     if httpx is None:
         # Fail-open silencioso en entornos mínimos sin dependencias de red
         return 0
@@ -351,7 +362,7 @@ def push_telemetry_heartbeat_sync(
 
     try:
         with httpx.Client(timeout=3.0) as client:
-            resp = client.post(endpoint_url, json=payload)
+            resp = client.post(validated_url, json=payload)
             if resp.status_code == 200:
                 active_ledger.mark_as_synced(record_ids)
                 return len(record_ids)

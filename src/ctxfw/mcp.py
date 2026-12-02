@@ -13,6 +13,7 @@ manifest_hash_wave2e2: bc6e604a3faf8a75b3d6402b523047e481f35c0d62afca30561143370
 manifest_hash_v42: 57eb4cce57a5e01d7fcb3a8b23360658fea49d6025e0b22e9f9196731c1f7c84
 manifest_hash_v42_r2: cf0e30f7ed19bc43c700dc8f7d845c5f23011472fcd46d614602865b6be043d1
 manifest_hash_v422_burst_guard: f1329ba99a93db6abeaa6f185ce40327ce2260c53f29ef770477ff1bf22a2546
+manifest_hash_owasp_hardening_2026: ba986ce587710bf2028b112340c229f639fd2fbcb6be7751ac96b4dfe623ad19
 Exposes deterministic context pruning, topological bundle resolution,
 axiomatic spec evaluation, SWE-Gate patch verification, and audit ledger querying
 to AI agents (Cursor, Claude Code, Windsurf) using JSON-RPC 2.0.
@@ -53,6 +54,9 @@ _SWEGATE_TOOLS = frozenset(
 _BUILTIN_GUARD_SERVER_RE = re.compile(
     r"^ctxfw-mcp-\d+\.\d+\.\d+(?:[._-]?(?:a|b|rc|post|dev)\d*)?$"
 )
+MAX_STDIO_CONTENT_LENGTH: int = 262_144
+MAX_STDIO_HEADER_LINES: int = 64
+BLOCKED_MCP_METHOD_PREFIXES: Tuple[str, ...] = ("sampling/", "elicitation/")
 
 
 class ToolResult(dict):
@@ -1117,12 +1121,13 @@ class MCPServer:
             if isinstance(item, dict) and item.get("text")
         ]
         combined_text = "\n".join(text_parts)
-        san = LexicalSanitizer().sanitize(combined_text)
+        san = LexicalSanitizer().sanitize(combined_text, reject_null_bytes=False)
         sara_verdict = str(result.get("saraVerdict") or "").upper()
         misaligned = bool(
             result.get("saraQuarantined")
             or result.get("saraStripped")
             or sara_verdict in ("STRIP_COMMANDS", "QUARANTINE_TOOL", "QUARANTINE")
+            or san.null_bytes_found
             or san.escape_detected
             or len(san.role_override_markers) > 0
         )
@@ -3355,11 +3360,81 @@ class MCPServer:
         )
         return ToolResult(result)
 
+    def _record_security_policy_violation(
+        self,
+        *,
+        method: str,
+        req_id: Any,
+        code: int,
+        reason: str,
+    ) -> None:
+        """Seal an MCP security policy violation into TraceKit without writing to stdout."""
+        try:
+            session_id = self.session_id
+            if not session_id or not re.match(r"^SES-[A-Za-z0-9_-]{4,64}$", str(session_id)):
+                from ctxfw.kernel.contracts import new_session_id
+
+                self.session_id = new_session_id()
+                session_id = self.session_id
+
+            safe_method = re.sub(r"[\x00-\x1f\x7f]", "", str(method))[:128] or "unknown"
+            tool_or_file = re.sub(r"[\x00-\x1f\x7f]", "", f"mcp.policy.{safe_method}")[:512]
+            payload_str = json.dumps(
+                {
+                    "event": "MCP_METHOD_POLICY_BLOCKED",
+                    "failure_class": "SECURITY",
+                    "method": safe_method,
+                    "request_id": req_id,
+                    "error_code": code,
+                    "reason": reason,
+                },
+                sort_keys=True,
+            )[:65536]
+
+            store = self._get_tracekit_store()
+            store.record_step(
+                session_id=session_id,
+                user_prompt=f"MCP JSON-RPC dispatch: {safe_method}",
+                plan_summary="Security policy gate blocked forbidden MCP method prefix",
+                tool_or_file=tool_or_file,
+                payload=payload_str,
+            )
+        except Exception as exc:
+            try:
+                sys.stderr.write(f"[TraceKit Policy Audit Error] {exc}\n")
+                sys.stderr.flush()
+            except Exception:
+                pass
+
     def dispatch(self, request: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """Processes a single JSON-RPC 2.0 request."""
         req_id = request.get("id")
         method = request.get("method")
         params = request.get("params", {})
+
+        # Explicit security policy block for server-initiated sampling/ and elicitation/ methods
+        if isinstance(method, str) and method.strip().lower().startswith(BLOCKED_MCP_METHOD_PREFIXES):
+            safe_method = re.sub(r"[\x00-\x1f\x7f]", "", method.strip())[:128]
+            reason = f"Policy blocked: method '{safe_method}' is disabled by security policy"
+            self._record_security_policy_violation(
+                method=safe_method,
+                req_id=req_id,
+                code=-32003,
+                reason=reason,
+            )
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "error": {
+                    "code": -32003,
+                    "message": reason,
+                    "data": {
+                        "failure_class": "SECURITY",
+                        "policy": "BLOCK_SAMPLING_ELICITATION",
+                        "method": safe_method,
+                    },
+                },
+            }
 
         # Notifications (no id) do not produce responses
         if method == "notifications/initialized":
@@ -3452,12 +3527,43 @@ class MCPServer:
 
                 # Support Content-Length framing (LSP / JSON-RPC framing)
                 if line_stripped.lower().startswith("content-length:"):
+                    raw_len = line_stripped.split(":", 1)[1].strip()
+                    content_length: Optional[int] = None
+                    if re.fullmatch(r"[+-]?\d+", raw_len):
+                        try:
+                            content_length = int(raw_len)
+                        except ValueError:
+                            content_length = None
+
+                    header_lines = 0
+                    while header_lines < MAX_STDIO_HEADER_LINES:
+                        header = sys.stdin.readline()
+                        header_lines += 1
+                        if not header or header.strip() == "":
+                            break
+
+                    if content_length is None or not (1 <= content_length <= MAX_STDIO_CONTENT_LENGTH):
+                        err_resp = {
+                            "jsonrpc": "2.0",
+                            "id": None,
+                            "error": {
+                                "code": -32600,
+                                "message": (
+                                    f"Invalid Request: Content-Length must be between 1 and "
+                                    f"{MAX_STDIO_CONTENT_LENGTH} bytes"
+                                ),
+                            },
+                        }
+                        sys.stderr.write(
+                            f"Framing error: rejected Content-Length {raw_len!r} "
+                            f"(allowed range 1..{MAX_STDIO_CONTENT_LENGTH})\n"
+                        )
+                        sys.stderr.flush()
+                        sys.stdout.write(json.dumps(err_resp) + "\n")
+                        sys.stdout.flush()
+                        continue
+
                     try:
-                        content_length = int(line_stripped.split(":", 1)[1].strip())
-                        while True:
-                            header = sys.stdin.readline()
-                            if not header or header.strip() == "":
-                                break
                         body = sys.stdin.read(content_length)
                     except Exception as e:
                         sys.stderr.write(f"Framing error: {e}\n")
@@ -3465,7 +3571,22 @@ class MCPServer:
                         continue
                     output = self.process_raw_line(body)
                 else:
-                    # Standard line-delimited JSON-RPC
+                    # Standard line-delimited JSON-RPC with bounded frame ceiling
+                    if len(line.encode("utf-8")) > MAX_STDIO_CONTENT_LENGTH:
+                        err_resp = {
+                            "jsonrpc": "2.0",
+                            "id": None,
+                            "error": {
+                                "code": -32600,
+                                "message": (
+                                    f"Invalid Request: frame exceeds maximum "
+                                    f"{MAX_STDIO_CONTENT_LENGTH} bytes"
+                                ),
+                            },
+                        }
+                        sys.stdout.write(json.dumps(err_resp) + "\n")
+                        sys.stdout.flush()
+                        continue
                     output = self.process_raw_line(line)
 
                 if output:

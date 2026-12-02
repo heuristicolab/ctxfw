@@ -338,7 +338,15 @@ def test_cli_backward_compatibility_flags(tmp_path: Path, monkeypatch):
     assert "--global" in mock_out_help.getvalue()
     assert "--repo" in mock_out_help.getvalue()
 
-    # 2. --global
+    # 2. --global (isolated home/appdata so real IDE MCP configs are never mutated)
+    fake_home = tmp_path / "isolated_home"
+    fake_appdata = tmp_path / "isolated_appdata"
+    fake_home.mkdir(parents=True, exist_ok=True)
+    fake_appdata.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_home))
+    monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.setenv("USERPROFILE", str(fake_home))
+    monkeypatch.setenv("APPDATA", str(fake_appdata))
     mock_out_global = io.StringIO()
     monkeypatch.setattr("sys.stdout", mock_out_global)
     code_global = handle_init_cli(["--global"])

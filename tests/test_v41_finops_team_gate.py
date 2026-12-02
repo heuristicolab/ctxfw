@@ -197,6 +197,10 @@ def test_team_export_json_and_tamper_evident_team_merge(tmp_path: Path, monkeypa
     # Verify unlicensed --team-merge fails closed (exit code 1)
     monkeypatch.delenv("CTXFW_LICENSE_KEY", raising=False)
     monkeypatch.setenv("CTXFW_OFFLINE_LICENSE_CHECK", "1")
+    isolated_home = tmp_path / "isolated_home"
+    isolated_home.mkdir(exist_ok=True)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: isolated_home))
+    monkeypatch.chdir(isolated_home)
     rc_unlic = handle_report_command(["--team-merge", str(snap1), str(snap2)])
     assert rc_unlic == 1
     assert "CTXFW LICENSE REQUIRED" in capsys.readouterr().err

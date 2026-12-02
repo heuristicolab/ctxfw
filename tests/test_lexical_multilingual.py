@@ -32,7 +32,7 @@ def test_e2_headers_lf_and_backwards_compatible_sanitize_signature() -> None:
     params = list(sig.parameters.values())
     assert params[0].name == "raw"
     assert params[1].name == "reject_null_bytes"
-    assert params[1].default is False
+    assert params[1].default is True
 
     res = LexicalSanitizer().sanitize("def add(a: int, b: int) -> int:\n    return a + b\n")
     assert res.escape_detected is False

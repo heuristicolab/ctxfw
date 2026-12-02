@@ -118,7 +118,7 @@ def test_offline_resilience_and_heartbeat_sync(telemetry_db: Path):
     # Must fail gracefully without raising exception
     import asyncio
     synced_count = asyncio.run(push_telemetry_heartbeat(
-        "http://offline.central.corp/api/telemetry/push",
+        "https://offline.central.corp/api/telemetry/push",
         ledger=ledger,
         client=fail_client,
     ))
@@ -137,7 +137,7 @@ def test_offline_resilience_and_heartbeat_sync(telemetry_db: Path):
 
     success_client = httpx.AsyncClient(transport=httpx.MockTransport(handle_success))
     synced_count = asyncio.run(push_telemetry_heartbeat(
-        "http://online.central.corp/api/telemetry/push",
+        "https://online.central.corp/api/telemetry/push",
         ledger=ledger,
         client=success_client,
     ))

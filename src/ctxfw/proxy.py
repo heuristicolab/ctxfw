@@ -3,21 +3,26 @@ src/ctxfw/proxy.py — Perimeter Reverse Proxy Service (v3.5.0)
 Manifest Hash: 22765740d4ee59328c52f4259f862ac6c389a2cb8d863021cf64fd0027f22310
 manifest_hash_wave1c: 00743e30ed7cee52140a1538a8622aeccb12a6c524adc80d875ab067bd39f762
 manifest_hash_wave2d2: 34ae93e3f71bcaab59019e9e0139a4b24b69b82c2005b25e5049329f84b1aa2c
-Transparent HTTP reverse proxy implementing the Fail-Open Context Firewall policy
+manifest_hash_owasp_hardening_2026: ba986ce587710bf2028b112340c229f639fd2fbcb6be7751ac96b4dfe623ad19
+Transparent HTTP reverse proxy implementing the Context Firewall policy
 for OpenAI (/v1/chat/completions) and Anthropic (/v1/messages) protocols.
 Enforces FinOps Policy Governance (model clamping, token caps, thinking budget, circuit breaker).
 """
 from __future__ import annotations
 
 import argparse
+from collections import deque
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN
+import hmac
 import json
 import os
 import re
+import sys
 import time
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple, Union
 
-from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Request, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 import httpx
 import uvicorn
@@ -32,6 +37,11 @@ from ctxfw.core.contracts import (
     TelemetryStatsDTO,
 )
 from ctxfw.core.pruner import DeterministicContextPruner
+from ctxfw.security.ssrf_guard import (
+    SSRFBlockedError,
+    is_loopback_host,
+    validate_outbound_url,
+)
 from ctxfw.storage.cache import LocalSemanticCache
 from ctxfw.storage.dashboard_template import DASHBOARD_HTML
 from ctxfw.storage.telemetry import (
@@ -43,11 +53,183 @@ from ctxfw.tracelite.contracts import AgentObservationStep, TraceReducerPolicy
 from ctxfw.tracelite.reducer import TraceLiteReducer, is_edit_action
 
 
+DEFAULT_PROXY_HOST: str = "127.0.0.1"
+_USD_QUANTUM: Decimal = Decimal("0.000001")
+_ONE_MILLION: Decimal = Decimal("1000000")
+_MAX_SECURITY_AUDIT_EVENTS: int = 256
+
 app = FastAPI(
     title="Context Firewall Reverse Proxy",
     version="3.5.0",
     description="Transparent perimeter reverse proxy compacting LLM code contexts with sub-5ms latency, full-duplex SSE streaming, and sovereign telemetry.",
 )
+app.state.bound_host = DEFAULT_PROXY_HOST
+app.state.security_audit_events = deque(maxlen=_MAX_SECURITY_AUDIT_EVENTS)
+
+
+def compute_usd_avoided_decimal(
+    tokens_saved: int,
+    price_per_m: Union[Decimal, float, int, str],
+) -> Decimal:
+    """Compute USD savings using exact Decimal arithmetic with ROUND_HALF_EVEN quantization."""
+    if isinstance(tokens_saved, bool) or not isinstance(tokens_saved, int) or tokens_saved < 0:
+        raise ValueError("tokens_saved must be a non-negative integer")
+    try:
+        price_dec = price_per_m if isinstance(price_per_m, Decimal) else Decimal(str(price_per_m))
+    except InvalidOperation as exc:
+        raise ValueError(f"Invalid price_per_m value: {price_per_m!r}") from exc
+    if not price_dec.is_finite() or price_dec < Decimal("0"):
+        raise ValueError("price_per_m must be a finite non-negative Decimal")
+    return ((Decimal(tokens_saved) / _ONE_MILLION) * price_dec).quantize(
+        _USD_QUANTUM,
+        rounding=ROUND_HALF_EVEN,
+    )
+
+
+def _allow_loopback_outbound() -> bool:
+    """Return True when loopback outbound targets are explicitly opted in via environment."""
+    return os.environ.get("CTXFW_ALLOW_LOOPBACK_UPSTREAM", "").strip().lower() in {"1", "true", "yes"}
+
+
+def _is_proxy_fail_closed() -> bool:
+    """Return True when strict fail-closed inspection mode is enabled."""
+    return os.environ.get("CTXFW_PROXY_FAIL_CLOSED", "").strip().lower() in {"1", "true", "yes"}
+
+
+def _get_configured_admin_token() -> str:
+    """Return configured CTXFW_ADMIN_TOKEN stripped, or empty string if unset."""
+    return os.environ.get("CTXFW_ADMIN_TOKEN", "").strip()
+
+
+def _verify_admin_token(candidate: Optional[str]) -> bool:
+    """Verify candidate token against CTXFW_ADMIN_TOKEN in constant time via hmac.compare_digest."""
+    expected = _get_configured_admin_token()
+    if not expected or not isinstance(candidate, str):
+        return False
+    provided = candidate.strip()
+    if not provided:
+        return False
+    return hmac.compare_digest(provided.encode("utf-8"), expected.encode("utf-8"))
+
+
+def _extract_control_plane_token(request: Request) -> Optional[str]:
+    """Extract operator token from Authorization: Bearer or X-Context-Firewall-Admin-Token."""
+    auth_header = request.headers.get("authorization")
+    if isinstance(auth_header, str):
+        parts = auth_header.strip().split(" ", 1)
+        if len(parts) == 2 and parts[0].lower() == "bearer" and parts[1].strip():
+            return parts[1].strip()
+    admin_header = request.headers.get("x-context-firewall-admin-token")
+    if isinstance(admin_header, str) and admin_header.strip():
+        return admin_header.strip()
+    return None
+
+
+def _record_proxy_security_audit(
+    app_instance: FastAPI,
+    event_type: str,
+    detail: str,
+    metadata: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Record a secret-free security audit event in bounded memory and stderr."""
+    entry: Dict[str, Any] = {
+        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        "event_type": event_type,
+        "detail": detail,
+        "metadata": dict(metadata or {}),
+    }
+    events = getattr(app_instance.state, "security_audit_events", None)
+    if events is None:
+        events = deque(maxlen=_MAX_SECURITY_AUDIT_EVENTS)
+        app_instance.state.security_audit_events = events
+    events.append(entry)
+    try:
+        sys.stderr.write(f"[CTXFW Security Audit] {json.dumps(entry, sort_keys=True)}\n")
+        sys.stderr.flush()
+    except Exception:
+        pass
+    return entry
+
+
+def require_control_plane_auth(request: Request) -> None:
+    """Protect Control Plane routes when CTXFW_ADMIN_TOKEN is set or bound outside loopback."""
+    configured_token = _get_configured_admin_token()
+    bound_host = (
+        getattr(request.app.state, "bound_host", None)
+        or os.environ.get("CTXFW_PROXY_HOST")
+        or DEFAULT_PROXY_HOST
+    )
+    is_external_bind = not is_loopback_host(str(bound_host))
+    client_host = request.client.host if request.client is not None else ""
+    is_remote_client = bool(
+        client_host and client_host != "testclient" and not is_loopback_host(client_host)
+    )
+
+    if not configured_token and not is_external_bind and not is_remote_client:
+        return
+
+    if not configured_token:
+        _record_proxy_security_audit(
+            request.app,
+            "CONTROL_PLANE_EXPOSED_WITHOUT_TOKEN",
+            "Blocked control-plane access on non-loopback listener without CTXFW_ADMIN_TOKEN",
+            {"path": request.url.path, "bound_host": str(bound_host)},
+        )
+        raise HTTPException(
+            status_code=403,
+            detail="Forbidden: control-plane endpoints outside loopback require CTXFW_ADMIN_TOKEN",
+        )
+
+    candidate = _extract_control_plane_token(request)
+    if not _verify_admin_token(candidate):
+        _record_proxy_security_audit(
+            request.app,
+            "CONTROL_PLANE_AUTH_FAILED",
+            "Rejected unauthenticated control-plane request",
+            {"path": request.url.path},
+        )
+        raise HTTPException(
+            status_code=401,
+            detail="Unauthorized: valid Bearer or X-Context-Firewall-Admin-Token required",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+
+def _authorize_operational_bypass(
+    request: Request,
+    x_context_firewall_bypass: Optional[str],
+    x_context_firewall_admin_token: Optional[str],
+) -> bool:
+    """Require CTXFW_ALLOW_BYPASS=1 and constant-time verified CTXFW_ADMIN_TOKEN for bypass."""
+    if x_context_firewall_bypass is None:
+        return False
+    if x_context_firewall_bypass.strip().lower() not in {"true", "1"}:
+        return False
+
+    bypass_env_enabled = os.environ.get("CTXFW_ALLOW_BYPASS", "").strip() == "1"
+    token_valid = _verify_admin_token(x_context_firewall_admin_token)
+    if bypass_env_enabled and token_valid:
+        _record_proxy_security_audit(
+            request.app,
+            "AUTHENTICATED_BYPASS_GRANTED",
+            "Operational firewall bypass authorized with verified operator token",
+            {"path": request.url.path},
+        )
+        return True
+
+    _record_proxy_security_audit(
+        request.app,
+        "UNAUTHENTICATED_BYPASS_REJECTED",
+        "Rejected bypass request lacking CTXFW_ALLOW_BYPASS=1 and valid operator token",
+        {"path": request.url.path, "bypass_env_enabled": bypass_env_enabled},
+    )
+    raise HTTPException(
+        status_code=403,
+        detail=(
+            "Forbidden: X-Context-Firewall-Bypass requires CTXFW_ALLOW_BYPASS=1 "
+            "and a valid X-Context-Firewall-Admin-Token"
+        ),
+    )
 
 # Supported language mappings
 LANG_MAP: Dict[str, SupportedLanguage] = {
@@ -745,8 +927,8 @@ def record_request_telemetry(
 
             price_per_m = resolve_model_spec(model_name).input_price_per_m
         except Exception:
-            price_per_m = 3.0
-        usd_avoided = round((tokens_saved / 1_000_000.0) * price_per_m, 6)
+            price_per_m = Decimal("3.0")
+        usd_avoided_dec = compute_usd_avoided_decimal(tokens_saved, price_per_m)
 
         dev_uuid = get_or_create_dev_uuid()
         record = TelemetryRecordDTO(
@@ -755,16 +937,33 @@ def record_request_telemetry(
             model_target=model_name,
             tokens_orig=tokens_orig,
             tokens_pruned=tokens_saved,
-            usd_avoided=usd_avoided,
+            usd_avoided=float(usd_avoided_dec),
             team=os.environ.get("CTXFW_TEAM", "Engineering"),
         )
         ledger = get_telemetry_ledger(app_instance)
         ledger.record_event(record, synced=0)
 
-        # Dispatch async heartbeat if central endpoint is configured
+        # Dispatch async heartbeat if central endpoint passes SSRF validation
         endpoint = os.environ.get("CTXFW_TELEMETRY_ENDPOINT")
         if endpoint and background_tasks is not None:
-            background_tasks.add_task(push_telemetry_heartbeat, endpoint, ledger)
+            allow_lb = _allow_loopback_outbound()
+            try:
+                validated_endpoint = validate_outbound_url(endpoint, allow_loopback=allow_lb)
+            except SSRFBlockedError as exc:
+                _record_proxy_security_audit(
+                    app_instance,
+                    "TELEMETRY_ENDPOINT_SSRF_BLOCKED",
+                    str(exc),
+                    {"env_var": "CTXFW_TELEMETRY_ENDPOINT"},
+                )
+            else:
+                background_tasks.add_task(
+                    push_telemetry_heartbeat,
+                    validated_endpoint,
+                    ledger,
+                    None,
+                    allow_lb,
+                )
     except Exception:
         # Inviolable fail-silent for telemetry
         pass
@@ -780,18 +979,38 @@ async def forward_upstream(
     """
     Forwards modified request downstream to upstream LLM API.
     Supports both standard JSON requests and full-duplex SSE streaming (stream: true).
-    Enforces Tactical Guardrail 1: Upstream errors (>=400) discard StreamingResponse and return JSON.
+    Enforces SSRF URL validation and Tactical Guardrail 1 (upstream errors >=400 return JSON).
     """
+    try:
+        validated_url = validate_outbound_url(url, allow_loopback=_allow_loopback_outbound())
+    except SSRFBlockedError as exc:
+        _record_proxy_security_audit(
+            request.app,
+            "UPSTREAM_URL_SSRF_BLOCKED",
+            str(exc),
+            {"path": request.url.path},
+        )
+        return JSONResponse(
+            status_code=403,
+            content={"error": f"Forbidden: {exc}"},
+        )
+
+    url = validated_url
     client = custom_client or getattr(request.app.state, "upstream_client", None)
     should_close_client = False
     if client is None:
         client = httpx.AsyncClient(timeout=60.0)
         should_close_client = True
 
-    # Filter out hop-by-hop headers
+    # Filter out hop-by-hop and internal operator firewall headers
     forward_headers = {
         k: v for k, v in request.headers.items()
-        if k.lower() not in {"host", "content-length", "x-context-firewall-bypass"}
+        if k.lower() not in {
+            "host",
+            "content-length",
+            "x-context-firewall-bypass",
+            "x-context-firewall-admin-token",
+        }
     }
 
     base_headers = dict(extra_headers or {})
@@ -904,7 +1123,7 @@ def health_check():
         "status": "healthy",
         "version": "3.3.0",
         "service": "context-firewall-proxy",
-        "fail_open_policy": True,
+        "fail_open_policy": not _is_proxy_fail_closed(),
         "cache_entries": cache_entries,
     }
 
@@ -960,12 +1179,32 @@ async def _proxy_completion_request(
     background_tasks: BackgroundTasks,
     x_context_firewall_bypass: Optional[str],
     upstream_url: str,
+    x_context_firewall_admin_token: Optional[str] = None,
 ) -> Response:
-    """Shared Fail-Open / FinOps / TraceLite / Cadence completion pipeline."""
+    """Shared Context Firewall / FinOps / TraceLite / Cadence completion pipeline."""
     t0 = time.perf_counter()
+
+    try:
+        validated_upstream = validate_outbound_url(
+            upstream_url,
+            allow_loopback=_allow_loopback_outbound(),
+        )
+    except SSRFBlockedError as exc:
+        _record_proxy_security_audit(
+            request.app,
+            "UPSTREAM_URL_SSRF_BLOCKED",
+            str(exc),
+            {"path": request.url.path},
+        )
+        raise HTTPException(status_code=403, detail=f"Forbidden: {exc}") from exc
+
     raw_body = await request.json()
 
-    bypass = x_context_firewall_bypass is not None and x_context_firewall_bypass.lower() in {"true", "1"}
+    bypass = _authorize_operational_bypass(
+        request=request,
+        x_context_firewall_bypass=x_context_firewall_bypass,
+        x_context_firewall_admin_token=x_context_firewall_admin_token,
+    )
     cache = get_cache(request.app)
 
     if bypass:
@@ -984,8 +1223,20 @@ async def _proxy_completion_request(
             status_tag = "compacted" if tokens_saved > 0 else "pass-through"
         except HTTPException:
             raise
-        except Exception:
-            # Fail-open: pass payload unmodified
+        except Exception as exc:
+            if _is_proxy_fail_closed():
+                _record_proxy_security_audit(
+                    request.app,
+                    "PROXY_INSPECTION_FAIL_CLOSED",
+                    f"Fail-closed rejection on inspection error ({type(exc).__name__})",
+                    {"path": request.url.path},
+                )
+                status_code = 422 if isinstance(exc, (ValueError, KeyError, TypeError)) else 503
+                raise HTTPException(
+                    status_code=status_code,
+                    detail=f"Context Firewall Fail-Closed: inspection error ({type(exc).__name__})",
+                ) from exc
+            # Default Fail-Open mode: pass payload unmodified
             payload = raw_body
             tokens_saved = 0
             status_tag = "fail-open"
@@ -1010,7 +1261,7 @@ async def _proxy_completion_request(
     if not bypass and tokens_saved >= 0:
         record_request_telemetry(request.app, raw_body, tokens_saved, background_tasks)
 
-    resp = await forward_upstream(request, upstream_url, payload, extra_headers=extra_headers)
+    resp = await forward_upstream(request, validated_upstream, payload, extra_headers=extra_headers)
     for k, v in extra_headers.items():
         resp.headers[k] = v
     return resp
@@ -1021,6 +1272,7 @@ async def chat_completions(
     request: Request,
     background_tasks: BackgroundTasks,
     x_context_firewall_bypass: Optional[str] = Header(None, alias="X-Context-Firewall-Bypass"),
+    x_context_firewall_admin_token: Optional[str] = Header(None, alias="X-Context-Firewall-Admin-Token"),
 ):
     """OpenAI-compatible chat completions proxy endpoint supporting full-duplex SSE streaming."""
     upstream_base = os.environ.get("UPSTREAM_BASE_URL", DEFAULT_OPENAI_UPSTREAM)
@@ -1029,6 +1281,7 @@ async def chat_completions(
         request=request,
         background_tasks=background_tasks,
         x_context_firewall_bypass=x_context_firewall_bypass,
+        x_context_firewall_admin_token=x_context_firewall_admin_token,
         upstream_url=upstream_url,
     )
 
@@ -1038,6 +1291,7 @@ async def messages_completion(
     request: Request,
     background_tasks: BackgroundTasks,
     x_context_firewall_bypass: Optional[str] = Header(None, alias="X-Context-Firewall-Bypass"),
+    x_context_firewall_admin_token: Optional[str] = Header(None, alias="X-Context-Firewall-Admin-Token"),
 ):
     """Anthropic-compatible messages proxy endpoint supporting full-duplex SSE streaming."""
     upstream_base = (
@@ -1050,6 +1304,7 @@ async def messages_completion(
         request=request,
         background_tasks=background_tasks,
         x_context_firewall_bypass=x_context_firewall_bypass,
+        x_context_firewall_admin_token=x_context_firewall_admin_token,
         upstream_url=upstream_url,
     )
 
@@ -1058,7 +1313,7 @@ async def messages_completion(
 # Control Plane: Central Telemetry & FinOps Endpoints (HU-02)
 # =========================================================================
 
-@app.post("/api/telemetry/push")
+@app.post("/api/telemetry/push", dependencies=[Depends(require_control_plane_auth)])
 async def push_telemetry(batch: TelemetryBatchPushDTO, request: Request):
     """Receives asynchronous telemetry heartbeats from developer fleets."""
     ledger = get_telemetry_ledger(request.app)
@@ -1066,14 +1321,18 @@ async def push_telemetry(batch: TelemetryBatchPushDTO, request: Request):
     return {"status": "ok", "ingested": count}
 
 
-@app.get("/api/telemetry/stats", response_model=TelemetryStatsDTO)
+@app.get(
+    "/api/telemetry/stats",
+    response_model=TelemetryStatsDTO,
+    dependencies=[Depends(require_control_plane_auth)],
+)
 async def get_telemetry_stats(request: Request):
     """Aggregates multi-tenant savings, team breakdown, model metrics, and timeseries."""
     ledger = get_telemetry_ledger(request.app)
     return ledger.get_stats()
 
 
-@app.get("/api/telemetry/export")
+@app.get("/api/telemetry/export", dependencies=[Depends(require_control_plane_auth)])
 async def export_telemetry(request: Request, format: str = "csv"):
     """Exports corporate accounting ledger in CSV or JSON format."""
     ledger = get_telemetry_ledger(request.app)
@@ -1091,20 +1350,30 @@ async def export_telemetry(request: Request, format: str = "csv"):
     )
 
 
-@app.get("/dashboard", response_class=HTMLResponse)
+@app.get("/dashboard", response_class=HTMLResponse, dependencies=[Depends(require_control_plane_auth)])
 async def dashboard_view():
     """Renders the interactive web FinOps Control Plane."""
     return HTMLResponse(content=DASHBOARD_HTML, status_code=200)
 
 
-def main():
+def build_proxy_arg_parser() -> argparse.ArgumentParser:
+    """Build CLI argument parser for ctxfw-proxy with loopback default host."""
     parser = argparse.ArgumentParser(description="ctxfw-proxy — Perimeter Reverse Proxy Service (v3.5.0)")
-    parser.add_argument("--host", type=str, default="0.0.0.0", help="Host address to bind")
+    parser.add_argument("--host", type=str, default=DEFAULT_PROXY_HOST, help="Host address to bind")
     parser.add_argument("--port", type=int, default=8080, help="Port to listen on")
     parser.add_argument("--upstream", type=str, default=None, help="Upstream base URL")
+    return parser
+
+
+def main():
+    parser = build_proxy_arg_parser()
     args = parser.parse_args()
 
+    app.state.bound_host = args.host
+    os.environ["CTXFW_PROXY_HOST"] = args.host
+
     if args.upstream:
+        validate_outbound_url(args.upstream, allow_loopback=_allow_loopback_outbound())
         os.environ["UPSTREAM_BASE_URL"] = args.upstream
 
     uvicorn.run(app, host=args.host, port=args.port)

@@ -118,8 +118,10 @@ def test_chat_completions_compacts_markdown_code(client: TestClient, mock_upstre
     assert "amount * 1.16" not in forwarded_content
 
 
-def test_chat_completions_bypass_header(client: TestClient, mock_upstream):
-    """Asserts that X-Context-Firewall-Bypass: true leaves code 100% intact."""
+def test_chat_completions_bypass_header(client: TestClient, mock_upstream, monkeypatch):
+    """Asserts that authenticated operational bypass leaves code 100% intact without leaking admin token."""
+    monkeypatch.setenv("CTXFW_ALLOW_BYPASS", "1")
+    monkeypatch.setenv("CTXFW_ADMIN_TOKEN", "test-operator-secret-token")
     raw_code = "def sensitive_calc():\n    secret = 42\n    return secret\n"
     prompt = f"```python\n{raw_code}```"
 
@@ -129,7 +131,10 @@ def test_chat_completions_bypass_header(client: TestClient, mock_upstream):
             "model": "gpt-4o",
             "messages": [{"role": "user", "content": prompt}],
         },
-        headers={"X-Context-Firewall-Bypass": "true"},
+        headers={
+            "X-Context-Firewall-Bypass": "true",
+            "X-Context-Firewall-Admin-Token": "test-operator-secret-token",
+        },
     )
     assert resp.status_code == 200
     assert resp.headers["X-Firewall-Status"] == "bypassed"
@@ -137,6 +142,7 @@ def test_chat_completions_bypass_header(client: TestClient, mock_upstream):
 
     forwarded_content = mock_upstream[0]["body"]["messages"][0]["content"]
     assert "secret = 42" in forwarded_content
+    assert "x-context-firewall-admin-token" not in {k.lower() for k in mock_upstream[0]["headers"]}
 
 
 def test_fail_open_on_broken_syntax(client: TestClient, mock_upstream):

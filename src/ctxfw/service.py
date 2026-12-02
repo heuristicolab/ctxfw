@@ -1,8 +1,9 @@
+# manifest_hash: ba986ce587710bf2028b112340c229f639fd2fbcb6be7751ac96b4dfe623ad19
 """
 src/ctxfw/service.py — Background Service Manager for Windows & systemd (v3.5.0)
-Provides native OS daemon lifecycle integration:
-- Windows Service Manager (sc.exe)
-- Linux / POSIX systemd unit file generator and systemctl controller
+Provides native OS daemon lifecycle integration without shell invocation (shell=False):
+- Windows Service Manager (sc.exe via explicit argv)
+- Linux / POSIX systemd unit file generator and systemctl controller (explicit argv)
 - Cross-platform detached background process daemon with PID tracking
 """
 from __future__ import annotations
@@ -11,14 +12,44 @@ import argparse
 import os
 from pathlib import Path
 import platform
+import re
 import signal
 import subprocess
 import sys
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 import httpx
 
 from ctxfw.storage.cache import get_canonical_cache_path
+
+MAX_EXE_PATH_LEN: int = 1024
+MIN_DAEMON_PID: int = 1
+MAX_DAEMON_PID: int = 4_194_304
+_FORBIDDEN_EXE_CHARS_RE = re.compile(r"[\x00-\x1f\x7f\"'`&|;$<>^%!(){}*?\[\]~]")
+
+
+def validate_exe_path(exe_path: str) -> str:
+    """Strictly validate an executable path before constructing OS service commands or unit files.
+
+    Rejects NUL bytes, line breaks, control characters, quotes, and shell metacharacters.
+    """
+    if not isinstance(exe_path, str):
+        raise ValueError("exe_path must be a string")
+    stripped = exe_path.strip()
+    if not stripped or len(stripped) > MAX_EXE_PATH_LEN:
+        raise ValueError(f"exe_path length must be between 1 and {MAX_EXE_PATH_LEN} characters")
+    if _FORBIDDEN_EXE_CHARS_RE.search(stripped):
+        raise ValueError(
+            "exe_path contains forbidden characters (NUL, control/newline, quotes, or shell metacharacters)"
+        )
+    return stripped
+
+
+def _validate_pid(pid: int) -> int:
+    """Validate process ID integer bounds [1, 4194304]."""
+    if isinstance(pid, bool) or not isinstance(pid, int) or not (MIN_DAEMON_PID <= pid <= MAX_DAEMON_PID):
+        raise ValueError(f"pid must be an integer in [{MIN_DAEMON_PID}, {MAX_DAEMON_PID}]")
+    return pid
 
 
 def get_pid_file_path() -> Path:
@@ -27,10 +58,18 @@ def get_pid_file_path() -> Path:
 
 
 def get_executable_command() -> str:
-    """Returns the invocation path for ctxfw (binary or python entrypoint)."""
+    """Returns the validated invocation command string for ctxfw (binary or python entrypoint)."""
     if getattr(sys, "frozen", False):
-        return str(Path(sys.executable).resolve())
-    return f'"{sys.executable}" -m ctxfw.cli'
+        return validate_exe_path(str(Path(sys.executable).resolve()))
+    validated_py = validate_exe_path(sys.executable)
+    return f"{validated_py} -m ctxfw.cli"
+
+
+def _resolve_bin_command(exe_path: Optional[str]) -> str:
+    """Resolve and validate service executable command string for Windows/systemd."""
+    if exe_path is not None:
+        return f"{validate_exe_path(exe_path)} proxy"
+    return f"{get_executable_command()} proxy"
 
 
 # =========================================================================
@@ -42,29 +81,44 @@ class WindowsServiceManager:
     DISPLAY_NAME = "Context Firewall Gateway"
 
     @classmethod
+    def generate_install_argv(cls, exe_path: Optional[str] = None) -> List[str]:
+        bin_cmd = _resolve_bin_command(exe_path)
+        return [
+            "sc.exe",
+            "create",
+            cls.SERVICE_NAME,
+            "binPath=",
+            bin_cmd,
+            "start=",
+            "auto",
+            "DisplayName=",
+            cls.DISPLAY_NAME,
+        ]
+
+    @classmethod
     def generate_install_command(cls, exe_path: Optional[str] = None) -> str:
-        bin_path = exe_path or get_executable_command()
-        return f'sc.exe create {cls.SERVICE_NAME} binPath= "{bin_path} proxy" start= auto DisplayName= "{cls.DISPLAY_NAME}"'
+        bin_cmd = _resolve_bin_command(exe_path)
+        return f'sc.exe create {cls.SERVICE_NAME} binPath= "{bin_cmd}" start= auto DisplayName= "{cls.DISPLAY_NAME}"'
 
     @classmethod
     def install(cls, exe_path: Optional[str] = None) -> bool:
-        cmd = cls.generate_install_command(exe_path)
-        p = subprocess.run(cmd, shell=True, capture_output=True, text=True)
+        argv = cls.generate_install_argv(exe_path)
+        p = subprocess.run(argv, shell=False, capture_output=True, text=True)
         return p.returncode == 0
 
     @classmethod
     def start(cls) -> bool:
-        p = subprocess.run(f"sc.exe start {cls.SERVICE_NAME}", shell=True, capture_output=True, text=True)
+        p = subprocess.run(["sc.exe", "start", cls.SERVICE_NAME], shell=False, capture_output=True, text=True)
         return p.returncode == 0
 
     @classmethod
     def stop(cls) -> bool:
-        p = subprocess.run(f"sc.exe stop {cls.SERVICE_NAME}", shell=True, capture_output=True, text=True)
+        p = subprocess.run(["sc.exe", "stop", cls.SERVICE_NAME], shell=False, capture_output=True, text=True)
         return p.returncode == 0
 
     @classmethod
     def query(cls) -> Dict[str, str]:
-        p = subprocess.run(f"sc.exe query {cls.SERVICE_NAME}", shell=True, capture_output=True, text=True)
+        p = subprocess.run(["sc.exe", "query", cls.SERVICE_NAME], shell=False, capture_output=True, text=True)
         output = p.stdout
         status = "STOPPED"
         if "RUNNING" in output:
@@ -79,7 +133,7 @@ class WindowsServiceManager:
 
     @classmethod
     def uninstall(cls) -> bool:
-        p = subprocess.run(f"sc.exe delete {cls.SERVICE_NAME}", shell=True, capture_output=True, text=True)
+        p = subprocess.run(["sc.exe", "delete", cls.SERVICE_NAME], shell=False, capture_output=True, text=True)
         return p.returncode == 0
 
 
@@ -91,8 +145,14 @@ class SystemdServiceManager:
     SERVICE_NAME = "ctxfw.service"
 
     @classmethod
+    def _systemctl_argv(cls, *args: str, user_mode: bool = False) -> List[str]:
+        if user_mode:
+            return ["systemctl", "--user", *args]
+        return ["systemctl", *args]
+
+    @classmethod
     def generate_unit_content(cls, exe_path: Optional[str] = None, user_mode: bool = False) -> str:
-        bin_path = exe_path or get_executable_command()
+        exec_start = _resolve_bin_command(exe_path)
         user_line = "" if user_mode else "User=ctxfw\nGroup=ctxfw\n"
         return f"""[Unit]
 Description=Context Firewall Reverse Proxy Gateway (Zero-Python Sovereign Service)
@@ -100,7 +160,7 @@ After=network.target
 
 [Service]
 Type=simple
-ExecStart={bin_path} proxy
+ExecStart={exec_start}
 Restart=always
 RestartSec=3
 MemoryMax=45M
@@ -123,29 +183,46 @@ WantedBy=multi-user.target
         try:
             unit_path.parent.mkdir(parents=True, exist_ok=True)
             unit_path.write_text(unit_content, encoding="utf-8")
-            user_flag = "--user" if user_mode else ""
-            subprocess.run(f"systemctl {user_flag} daemon-reload", shell=True, check=False)
-            subprocess.run(f"systemctl {user_flag} enable {cls.SERVICE_NAME}", shell=True, check=False)
+            subprocess.run(
+                cls._systemctl_argv("daemon-reload", user_mode=user_mode),
+                shell=False,
+                check=False,
+            )
+            subprocess.run(
+                cls._systemctl_argv("enable", cls.SERVICE_NAME, user_mode=user_mode),
+                shell=False,
+                check=False,
+            )
             return True
         except Exception:
             return False
 
     @classmethod
     def start(cls, user_mode: bool = False) -> bool:
-        user_flag = "--user" if user_mode else ""
-        p = subprocess.run(f"systemctl {user_flag} start {cls.SERVICE_NAME}", shell=True, check=False)
+        p = subprocess.run(
+            cls._systemctl_argv("start", cls.SERVICE_NAME, user_mode=user_mode),
+            shell=False,
+            check=False,
+        )
         return p.returncode == 0
 
     @classmethod
     def stop(cls, user_mode: bool = False) -> bool:
-        user_flag = "--user" if user_mode else ""
-        p = subprocess.run(f"systemctl {user_flag} stop {cls.SERVICE_NAME}", shell=True, check=False)
+        p = subprocess.run(
+            cls._systemctl_argv("stop", cls.SERVICE_NAME, user_mode=user_mode),
+            shell=False,
+            check=False,
+        )
         return p.returncode == 0
 
     @classmethod
     def status(cls, user_mode: bool = False) -> Dict[str, str]:
-        user_flag = "--user" if user_mode else ""
-        p = subprocess.run(f"systemctl {user_flag} status {cls.SERVICE_NAME}", shell=True, capture_output=True, text=True)
+        p = subprocess.run(
+            cls._systemctl_argv("status", cls.SERVICE_NAME, user_mode=user_mode),
+            shell=False,
+            capture_output=True,
+            text=True,
+        )
         return {
             "service": cls.SERVICE_NAME,
             "status": "RUNNING" if p.returncode == 0 else "INACTIVE",
@@ -165,10 +242,15 @@ class DetachedDaemonManager:
         pid_file = get_pid_file_path()
         if pid_file.is_file():
             try:
-                old_pid = int(pid_file.read_text().strip())
-                # Check if still running
+                old_pid = _validate_pid(int(pid_file.read_text(encoding="utf-8").strip()))
+                # Check if still running without shell invocation
                 if platform.system() == "Windows":
-                    p = subprocess.run(f"tasklist /FI \"PID eq {old_pid}\"", shell=True, capture_output=True, text=True)
+                    p = subprocess.run(
+                        ["tasklist", "/FI", f"PID eq {old_pid}"],
+                        shell=False,
+                        capture_output=True,
+                        text=True,
+                    )
                     if str(old_pid) in p.stdout:
                         return old_pid
                 else:
@@ -177,9 +259,10 @@ class DetachedDaemonManager:
             except Exception:
                 pass
 
-        cmd = [sys.executable, "-m", "ctxfw.proxy", "--port", str(port), "--host", host]
+        validated_exe = validate_exe_path(sys.executable)
+        cmd = [validated_exe, "-m", "ctxfw.proxy", "--port", str(port), "--host", host]
         if getattr(sys, "frozen", False):
-            cmd = [sys.executable, "proxy", "--port", str(port), "--host", host]
+            cmd = [validated_exe, "proxy", "--port", str(port), "--host", host]
 
         flags = 0
         if platform.system() == "Windows":
@@ -198,15 +281,20 @@ class DetachedDaemonManager:
 
     @classmethod
     def stop_detached(cls) -> bool:
-        """Stops the detached background process."""
+        """Stops the detached background process without shell invocation."""
         pid_file = get_pid_file_path()
         if not pid_file.is_file():
             return False
 
         try:
-            pid = int(pid_file.read_text().strip())
+            pid = _validate_pid(int(pid_file.read_text(encoding="utf-8").strip()))
             if platform.system() == "Windows":
-                subprocess.run(f"taskkill /F /PID {pid}", shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                subprocess.run(
+                    ["taskkill", "/F", "/PID", str(pid)],
+                    shell=False,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
             else:
                 os.kill(pid, signal.SIGTERM)
             pid_file.unlink(missing_ok=True)

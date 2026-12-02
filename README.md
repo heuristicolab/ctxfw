@@ -11,7 +11,7 @@ No cloud proxy · No vector DB · No telemetry · Pure local stdio
 
 [![PyPI Version](https://img.shields.io/pypi/v/ctxfw?style=flat-square&label=PyPI&color=007ec6)](https://pypi.org/project/ctxfw/)
 [![Python Versions](https://img.shields.io/pypi/pyversions/ctxfw?style=flat-square)](https://pypi.org/project/ctxfw/)
-[![Test Suite](https://img.shields.io/badge/tests-673%2F673%20passing-00C853?style=flat-square)](https://github.com/heuristicolab/ctxfw/actions/workflows/ci.yaml)
+[![Test Suite](https://img.shields.io/badge/tests-743%2F743%20passing-00C853?style=flat-square)](https://github.com/heuristicolab/ctxfw/actions/workflows/ci.yaml)
 [![OWASP DevSecOps Guideline](https://img.shields.io/badge/OWASP%20DevSecOps-AI%20Agent%20%26%20MCP%20Security-003366?style=flat-square)](https://github.com/OWASP/DevSecOpsGuideline/blob/master/current-version/2-Process/2-2-Develop/2-2-5-AI-Agent-and-MCP-Security.md#open-source)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-black?style=flat-square)](https://github.com/heuristicolab/ctxfw/blob/main/LICENSE)
 [![heuristicolab/ctxfw MCP server](https://glama.ai/mcp/servers/heuristicolab/ctxfw/badges/score.svg)](https://glama.ai/mcp/servers/heuristicolab/ctxfw)
@@ -22,7 +22,7 @@ No cloud proxy · No vector DB · No telemetry · Pure local stdio
 <td align="center"><b>0.87 ms</b><br><sub>P50 prompt-injection check</sub></td>
 <td align="center"><b>0 / 571</b><br><sub>leaks on live HTTP fuzzer</sub></td>
 <td align="center"><b>0 B</b><br><sub>outbound code egress</sub></td>
-<td align="center"><b>673 / 673</b><br><sub>offline tests (v4.2.2)</sub></td>
+<td align="center"><b>743 / 743</b><br><sub>offline tests (v4.2.2)</sub></td>
 </tr>
 </table>
 

@@ -2,10 +2,12 @@
 """
 src/ctxfw/finops/__init__.py — Sovereign FinOps Model Matrix, LiveBench Intelligence & Multi-Turn Compounding Engine
 Axiom Manifest Hash: 0dd507acac7dc966a16fa69ccffcb7a51797ce899ca6edab88837448ad38d415
+manifest_hash_owasp_hardening_2026: ba986ce587710bf2028b112340c229f639fd2fbcb6be7751ac96b4dfe623ad19
 
 Enforces:
 - AXIOM-V41-1: Zero-Egress Model Matrix Resolution (100% local deterministic resolution in data plane).
 - AXIOM-V41-2: Strict FinOps Numerical Bounds (No NaN/Inf, compounding_factor in [1.0, 20.0]).
+- OWASP Hardening: SSRF-validated HTTPS sync, 1 MiB read cap, and pinned RSA-2048 signature verification.
 """
 from __future__ import annotations
 
@@ -14,11 +16,14 @@ import math
 import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+import urllib.error
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 BUNDLED_MATRIX_PATH = Path(__file__).resolve().parent / "model_matrix.json"
 DEFAULT_MODEL_ID = "claude-sonnet-4-20250514"
 DEFAULT_COMPOUNDING_FACTOR = 4.2
+MAX_MODEL_MATRIX_BYTES: int = 1_048_576
+MODEL_MATRIX_SIGNING_DOMAIN: bytes = b"CTXFW-MODEL-MATRIX-V1:"
 
 
 class ModelPricingSpecDTO(BaseModel):
@@ -315,37 +320,104 @@ def compute_arbitrage_recommendation(
     }
 
 
+def canonical_model_matrix_bytes(payload: Dict[str, Any]) -> bytes:
+    """Return canonical domain-separated bytes for model_matrix.json signature verification."""
+    unsigned = {k: v for k, v in payload.items() if k != "signature"}
+    serialized = json.dumps(unsigned, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return MODEL_MATRIX_SIGNING_DOMAIN + serialized.encode("utf-8")
+
+
+def verify_model_matrix_signature(
+    payload: Dict[str, Any],
+    *,
+    modulus_n: Optional[int] = None,
+    exponent_e: Optional[int] = None,
+) -> Tuple[bool, str]:
+    """Verify RSA-2048 SHA-256 signature on a model_matrix.json payload against ctxfw's pinned public key."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("models"), dict):
+        return False, "Downloaded payload is not a valid model_matrix.json schema."
+    sig = payload.get("signature")
+    if not isinstance(sig, str) or not sig.strip():
+        return False, "Sync rejected: missing cryptographic signature in model_matrix.json."
+
+    n_val = PUBLIC_MODULUS_N if modulus_n is None else modulus_n
+    e_val = PUBLIC_EXPONENT_E if exponent_e is None else exponent_e
+    if not verify_rsa_pkcs1v15_sha256(
+        canonical_model_matrix_bytes(payload),
+        sig.strip(),
+        modulus_n=n_val,
+        exponent_e=e_val,
+    ):
+        return False, "Sync rejected: invalid RSA-2048 cryptographic signature for model_matrix.json."
+    return True, "Signature verified."
+
+
 def sync_model_matrix(
     url: str = "https://ctxfw.heuristicolab.com/v1/model-matrix.json",
     target_path: Optional[Path] = None,
 ) -> Tuple[bool, str]:
     """
     Explicit on-demand CLI command (`ctxfw config sync-models`) to fetch the latest
-    signed LiveBench & pricing matrix. Sends zero user data (pure HTTP GET).
+    cryptographically signed LiveBench & pricing matrix.
+
+    Enforces SSRF validation (`https://` only), a strict 1,048,576-byte read cap,
+    and RSA-2048 SHA-256 signature verification against ctxfw's pinned public key
+    before atomically writing `model_matrix.json`. Fails closed on any violation
+    without overwriting the local catalog.
     """
-    import urllib.request
     from ctxfw import __version__
+    from ctxfw.security.ssrf_guard import SSRFBlockedError, safe_urlopen, validate_outbound_url
 
     dest = target_path or _get_user_matrix_cache_path()
     try:
-        req = urllib.request.Request(
-            url,
+        validated_url = validate_outbound_url(url, allow_loopback=False)
+    except SSRFBlockedError as exc:
+        return False, f"Sync rejected (SSRF): {exc}"
+
+    try:
+        with safe_urlopen(
+            validated_url,
+            timeout=5.0,
             headers={
                 "User-Agent": f"ctxfw/{__version__}",
                 "Accept": "application/json",
             },
-            method="GET",
+            allow_loopback=False,
+        ) as resp:
+            raw_bytes = resp.read(MAX_MODEL_MATRIX_BYTES + 1)
+    except SSRFBlockedError as exc:
+        return False, f"Sync rejected (SSRF): {exc}"
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        return (
+            False,
+            f"Offline or remote matrix unreachable ({exc}); using bundled model_matrix.json ({len(load_model_matrix())} models).",
         )
-        with urllib.request.urlopen(req, timeout=5.0) as resp:
-            raw_bytes = resp.read()
-        parsed = json.loads(raw_bytes.decode("utf-8"))
-        if not isinstance(parsed, dict) or not isinstance(parsed.get("models"), dict):
-            return False, "Downloaded payload is not a valid model_matrix.json schema."
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(json.dumps(parsed, indent=2), encoding="utf-8")
-        return True, f"Synced {len(parsed['models'])} models to {dest}"
     except Exception as exc:
-        return False, f"Offline or remote matrix unreachable ({exc}); using bundled model_matrix.json ({len(load_model_matrix())} models)."
+        return False, f"Sync rejected: unexpected transport failure ({exc})."
+
+    if len(raw_bytes) > MAX_MODEL_MATRIX_BYTES:
+        return (
+            False,
+            f"Sync rejected: payload exceeds maximum allowed {MAX_MODEL_MATRIX_BYTES} bytes.",
+        )
+
+    try:
+        parsed = json.loads(raw_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        return False, f"Sync rejected: malformed JSON payload ({exc})."
+
+    sig_ok, sig_msg = verify_model_matrix_signature(parsed)
+    if not sig_ok:
+        return False, sig_msg
+
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp_dest = dest.with_name(dest.name + ".tmp")
+        tmp_dest.write_text(json.dumps(parsed, indent=2), encoding="utf-8")
+        os.replace(tmp_dest, dest)
+        return True, f"Synced {len(parsed['models'])} verified models to {dest}"
+    except OSError as exc:
+        return False, f"Sync rejected: failed to write catalog atomically ({exc})."
 
 
 from .licensing import (
@@ -353,15 +425,22 @@ from .licensing import (
     LicenseStatus,
     LicenseTier,
     LicenseVerificationResult,
+    MAX_REVOCATION_BYTES,
+    PUBLIC_EXPONENT_E,
+    PUBLIC_MODULUS_N,
     fetch_revoked_license_ids,
     issue_license_key,
     verify_license_key,
+    verify_rsa_pkcs1v15_sha256,
 )
 
 __all__ = [
     "BUNDLED_MATRIX_PATH",
     "DEFAULT_MODEL_ID",
     "DEFAULT_COMPOUNDING_FACTOR",
+    "MAX_MODEL_MATRIX_BYTES",
+    "MAX_REVOCATION_BYTES",
+    "MODEL_MATRIX_SIGNING_DOMAIN",
     "ModelPricingSpecDTO",
     "LicensePayloadDTO",
     "LicenseStatus",
@@ -372,8 +451,11 @@ __all__ = [
     "resolve_active_model",
     "compute_compounded_savings",
     "compute_arbitrage_recommendation",
+    "canonical_model_matrix_bytes",
+    "verify_model_matrix_signature",
     "sync_model_matrix",
     "fetch_revoked_license_ids",
     "issue_license_key",
     "verify_license_key",
+    "verify_rsa_pkcs1v15_sha256",
 ]

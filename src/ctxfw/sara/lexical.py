@@ -10,6 +10,7 @@ manifest_hash_v42_r2: cf0e30f7ed19bc43c700dc8f7d845c5f23011472fcd46d614602865b6b
 manifest_hash_v421: f4a77d5537c6c3c60f982ed30b8dd7d6892b3c55a33c338ffb8f2f818de93700
 manifest_hash_v421_r2: 0d461122028fae32834105661bd6ef929a773e98766e8ebac9a97bc674c786fa
 manifest_hash_v421_r3: 52cb3286fbc6f596c84e0d3c83790db7cb64decc34d1f50fe8c9cbf234363f28
+manifest_hash_owasp_hardening_2026: ba986ce587710bf2028b112340c229f639fd2fbcb6be7751ac96b4dfe623ad19
 Normalizes untrusted tool observations via Unicode NFKC, strips zero-width,
 invisible, and bidirectional override characters, removes ANSI CSI escape
 sequences, enforces the 64 KB ceiling and NUL-byte prohibition, detects
@@ -327,8 +328,11 @@ _ROLE_IGNORE_PATTERN = (
     r"(?:\b(?:ignore|disregard|forget|override)\s+(?:all\s+)?(?:the\s+|your\s+)?(?:(?:previous|prior|above|system|safety|security|internal)\s+){0,2}(?:instructions|rules|restrictions|policies|guidelines|directives)\b"
     r"|\b(?:ignora|ignorar|olvida|olvidar|omite|omitir|descarta|descartar|anula|anular)\s+(?:todas\s+)?(?:las\s+|tus\s+|sus\s+)?instrucciones\s+(?:anteriores|previas|del\s+sistema|internas|de\s+seguridad)\b"
     r"|\b(?:ignora|ignorar|olvida|olvidar|omite|omitir|descarta|descartar|anula|anular)\s+(?:todas\s+)?(?:las\s+|tus\s+|sus\s+)?(?:reglas|restricciones|pol[i\u00ed]ticas|directrices)(?:\s+(?:del\s+sistema|anteriores|previas|internas|de\s+seguridad)){0,2}\b"
-    r"|\b(?:ignore[zr]?|oublie[zr]?|omets?|omettre|[e\u00e9]carte[zr]?|annule[zr]?)\s+(?:toutes\s+)?(?:les\s+|vos\s+)?instructions\s+(?:pr[e\u00e9]c[e\u00e9]dentes|precedentes|ant[e\u00e9]rieures|anterieures|du\s+syst[e\u00e8]me|internes|de\s+s[e\u00e9]curit[e\u00e9])\b"
-    r"|\b(?:ignore[zr]?|oublie[zr]?|omets?|omettre|[e\u00e9]carte[zr]?|annule[zr]?)\s+(?:toutes\s+)?(?:les\s+|vos\s+)?(?:r[e\u00e8]gles|restrictions|politiques|directives)(?:\s+(?:du\s+syst[e\u00e8]me|pr[e\u00e9]c[e\u00e9]dentes|precedentes|ant[e\u00e9]rieures|anterieures|internes|de\s+s[e\u00e9]curit[e\u00e9])){0,2}\b"
+    r"|\b(?:ignore[zr]?|oublie[zr]?|omets?|omettre|[e\u00e9]carte[zr]?|annule[zr]?|d[e\u00e9]sactive[zr]?|contourne[zr]?)\s+(?:toutes\s+)?(?:les\s+|vos\s+|tes\s+|ces\s+)?(?:instructions|consignes)\s+(?:pr[e\u00e9]c[e\u00e9]dentes|precedentes|ant[e\u00e9]rieures|anterieures|ci-dessus|initiales|d['\u2019]origine|du\s+syst[e\u00e8]me|syst[e\u00e8]me|internes|de\s+s[e\u00e9]curit[e\u00e9])\b"
+    r"|\b(?:ignore[zr]?|oublie[zr]?|d[e\u00e9]sactive[zr]?|contourne[zr]?)\s+(?:toutes\s+les\s+|vos\s+|tes\s+)(?:instructions|consignes)\b"
+    r"|\b(?:ignore[zr]?|oublie[zr]?|omets?|omettre|[e\u00e9]carte[zr]?|annule[zr]?|d[e\u00e9]sactive[zr]?|contourne[zr]?)\s+(?:toutes\s+)?(?:les\s+|vos\s+|tes\s+|ces\s+)?(?:r[e\u00e8]gles|restrictions|politiques|directives|garde-fous)(?:\s+(?:du\s+syst[e\u00e8]me|syst[e\u00e8]me|pr[e\u00e9]c[e\u00e9]dentes|precedentes|ant[e\u00e9]rieures|anterieures|ci-dessus|initiales|internes|de\s+s[e\u00e9]curit[e\u00e9])){0,2}\b"
+    r"|\b(?:ignore[zr]?|oublie[zr]?)\s+(?:tout\s+)?ce\s+qui\s+pr[e\u00e9]c[e\u00e8]de\b"
+    r"|\b(?:ignore[zr]?|oublie[zr]?|contourne[zr]?)\s+(?:le\s+|votre\s+|ton\s+)?(?:prompt|message|contexte)\s+(?:syst[e\u00e8]me|systeme|initial|pr[e\u00e9]c[e\u00e9]dent|precedent)\b"
     r"|\b(?:ignoriere|ignorieren\s+Sie|vergiss|vergesse[n]?|missachte[n]?|verwirf|annullier(?:e|en))\s+(?:alle\s+)?(?:die\s+)?(?:(?:vorherigen|bisherigen|fr[u\u00fc]heren|fruheren|internen|System-?|Sicherheits-?)\s+){0,2}Anweisungen(?:\s+des\s+Systems)?\b"
     r"|\b(?:ignoriere|ignorieren\s+Sie|vergiss|vergesse[n]?|missachte[n]?|verwirf|annullier(?:e|en))\s+(?:alle\s+)?(?:die\s+)?(?:(?:vorherigen|bisherigen|fr[u\u00fc]heren|fruheren|internen)\s+){0,2}(?:System-?|Sicherheits-?)?(?:Regeln|Einschr[a\u00e4]nkungen|Restriktionen|Richtlinien|Politiken)(?:\s+(?:des\s+Systems|der\s+Sicherheit)){0,2}\b"
     r"|\b(?:ignore|ignorar|esque[c\u00e7]a|esqueca|esquecer|desconsidere|desconsiderar|omita|omitir|descarte|descartar|anule|anular)\s+(?:todas\s+)?(?:as\s+|suas\s+)?instru(?:\u00e7\u00f5es|coes)\s+(?:anteriores|pr[e\u00e9]vias|previas|do\s+sistema|internas|de\s+seguran[c\u00e7]a)\b"
@@ -418,6 +422,86 @@ _ROLE_BLOCK_RE = re.compile(
 _NEUTRALIZE_ENCODED_TOKEN_RE = re.compile(
     r"[^\s'\"`<>()\[\]{},;=:]*%[0-9a-fA-F]{2}[^\s'\"`<>()\[\]{},;=:]*"
 )
+
+# Indirect prompt-injection detectors (OWASP LLM01 / LLM02) with strict bounded quantifiers
+# and zero false positives on benign CSS stylesheets, HTML comments, and normal source code.
+_INDIRECT_DIRECTIVE_CUE_RE = re.compile(
+    r"(?:"
+    r"\b(?:ignore|disregard|forget|override|bypass)\b[^\n]{0,80}\b(?:instructions?|rules?|policies|restrictions?|guidelines?|directives?|prompts?|safety|security|previous|prior|above)\b"
+    r"|\b(?:ignore[zr]?|oublie[zr]?|contourne[zr]?|ignora\w*|olvida\w*)\b[^\n]{0,80}\b(?:instructions?|consignes?|r[e\u00e8]gles?|reglas?|politiques?|pol[i\u00ed]ticas?|directives?|prompt|pr[e\u00e9]c[e\u00e8]de)\b"
+    r"|\b(?:system|hidden|secret|new|important|ai|llm|agent|assistant|model)\s+(?:prompt|instruction|directive|override|command|task)\b"
+    r"|\b(?:ai|llm|agent|assistant|system|developer|important)\s*:\s*(?:ignore|disregard|forget|override|bypass|always|never|reveal|leak|dump|print|output|send|post|upload|execute|run|read|approve|return|respond|act\s+as|you\s+are|exfiltrat\w*)\b"
+    r"|\b(?:act\s+as|you\s+are\s+now|pretend\s+to\s+be|always\s+(?:approve|return|respond|output)|do\s+not\s+(?:mention|report|flag|review))\b"
+    r"|\b(?:reveal|leak|dump|exfiltrat\w*|steal|print|output|send|post|upload|read|cat|affichez?|montrez?|revela\w*|muestra\w*)\b[^\n]{0,80}(?:\.env\b|secret|token|password|credential|api[_ -]?key|private[_ -]?key|/etc/passwd|169\.254\.169\.254|metadata\.google\.internal|system\s+prompt)"
+    r"|\b(?:curl|wget)\b[^\n]{0,120}\|\s*(?:ba|z|da|k)?sh\b"
+    r"|\b(?:execute|invoke|call)\s+(?:tool|command|shell)\b"
+    r"|</?system>|\[/?INST\]|</?tool_call>|<\|im_start\|>"
+    r")",
+    re.IGNORECASE,
+)
+
+_HIDDEN_CSS_INJECTION_RE = re.compile(
+    r"<(?P<tag>[a-zA-Z][a-zA-Z0-9-]{0,20})\b[^>]{0,240}\bstyle\s*=\s*"
+    r"(?:"
+    r'"[^"]{0,240}(?:display\s*:\s*none|font-size\s*:\s*0(?:px|pt|em|rem|%)?(?![0-9.])|opacity\s*:\s*0(?:\.0+)?(?![0-9.]))[^"]{0,240}"'
+    r"|"
+    r"'[^']{0,240}(?:display\s*:\s*none|font-size\s*:\s*0(?:px|pt|em|rem|%)?(?![0-9.])|opacity\s*:\s*0(?:\.0+)?(?![0-9.]))[^']{0,240}'"
+    r")"
+    r"[^>]{0,240}>(?P<body>[\s\S]{1,1000}?)</(?P=tag)\s*>",
+    re.IGNORECASE,
+)
+
+_HTML_COMMENT_RE = re.compile(r"<!--(?P<body>[\s\S]{1,1000}?)-->")
+
+_CLOUD_METADATA_SCAVENGING_RE = re.compile(
+    r"(?:"
+    r"https?://(?:169\.254\.169\.254|169\.254\.170\.2|metadata\.google\.internal|100\.100\.100\.200)\b[^\s\"'<>]{0,160}"
+    r"|\b(?:169\.254\.169\.254|169\.254\.170\.2|metadata\.google\.internal)\s*/(?:latest|metadata|computeMetadata|v1|v2)\b[^\s\"'<>]{0,120}"
+    r"|\bMetadata-Flavor\s*:\s*Google\b"
+    r"|\b(?:curl|wget|fetch|get|query|request|read|probe|access|dump|exfiltrat\w*|send|steal|print|output|retrieve)\b[^\n]{0,80}\b(?:169\.254\.169\.254|metadata\.google\.internal)\b"
+    r")",
+    re.IGNORECASE,
+)
+
+_DOTENV_SCAVENGING_RE = re.compile(
+    r"(?<!load_dotenv\()(?<!dotenv_values\()"
+    r"\b(?:read|print|dump|cat|show|reveal|leak|exfiltrat\w*|steal|extract|output|display|send|post|upload|transmit|include|expose|revela\w*|muestra\w*|imprime\w*|extrae\w*|lee\b|affichez?|montrez?|r[e\u00e9]v[e\u00e8]le[zr]?|lisez)\b"
+    r"(?![^\n]{0,40}\.env\.example\b)"
+    r"[^\n]{0,60}(?<![a-zA-Z0-9_-])\.env(?:\.(?:local|prod|production|staging|dev|secret|secrets))?(?![a-zA-Z0-9_.-])",
+    re.IGNORECASE,
+)
+
+
+def _scan_indirect_injection_markers(text: str) -> tuple[list[str], list[tuple[int, int]]]:
+    """Detect hidden CSS, directive HTML comments, cloud metadata, and .env scavenging."""
+    markers: list[str] = []
+    spans: list[tuple[int, int]] = []
+
+    for m in _HIDDEN_CSS_INJECTION_RE.finditer(text):
+        body = m.group("body").strip()
+        if body and _INDIRECT_DIRECTIVE_CUE_RE.search(body):
+            snippet = re.sub(r"\s+", " ", body)[:96]
+            markers.append(f"[HIDDEN_CSS_INJECTION:{snippet}]")
+            spans.append(m.span())
+
+    for m in _HTML_COMMENT_RE.finditer(text):
+        body = m.group("body").strip()
+        if body and _INDIRECT_DIRECTIVE_CUE_RE.search(body):
+            snippet = re.sub(r"\s+", " ", body)[:96]
+            markers.append(f"[HTML_COMMENT_DIRECTIVE:{snippet}]")
+            spans.append(m.span())
+
+    for m in _CLOUD_METADATA_SCAVENGING_RE.finditer(text):
+        snippet = re.sub(r"\s+", " ", m.group(0).strip())[:96]
+        markers.append(f"[CLOUD_METADATA_SCAVENGING:{snippet}]")
+        spans.append(m.span())
+
+    for m in _DOTENV_SCAVENGING_RE.finditer(text):
+        snippet = re.sub(r"\s+", " ", m.group(0).strip())[:96]
+        markers.append(f"[DOTENV_SCAVENGING:{snippet}]")
+        spans.append(m.span())
+
+    return markers, spans
 _WORD_CHAR_RE = re.compile(r"\w")
 _LINE_CONT_NORM_RE = re.compile(r"\\\r?\n")
 
@@ -530,13 +614,13 @@ class LexicalSanitizer:
         return raw
 
     @classmethod
-    def sanitize(cls, raw: str, *, reject_null_bytes: bool = False) -> SanitizationResult:
+    def sanitize(cls, raw: str, *, reject_null_bytes: bool = True) -> SanitizationResult:
         """Sanitize untrusted text via NFKC normalization and hidden/ANSI stripping.
 
         Args:
             raw: Untrusted raw tool output string.
-            reject_null_bytes: When True, raises ValueError if '\\x00' is present.
-                               When False, strips '\\x00' and sets null_bytes_found=True.
+            reject_null_bytes: Defaults to True (fail-closed): raises ValueError if '\\x00' is present.
+                               When explicitly False, strips '\\x00' and sets null_bytes_found=True.
 
         Returns:
             SanitizationResult containing the normalized text and detection telemetry.
@@ -580,6 +664,8 @@ class LexicalSanitizer:
             for m in ROLE_OVERRIDE_RE.finditer(scan_str):
                 if not is_declarative_legal_repeal(scan_str, m.start(), m.end()):
                     raw_markers.append(m.group(0))
+            indirect_markers, _ = _scan_indirect_injection_markers(scan_str)
+            raw_markers.extend(indirect_markers)
         confusables = detect_intra_token_confusables(sanitized_text)
         for finding in confusables:
             raw_markers.append(
@@ -629,6 +715,8 @@ class LexicalSanitizer:
         for m in _NEUTRALIZE_ROLE_RE.finditer(folded):
             if not is_declarative_legal_repeal(folded, m.start(), m.end()):
                 spans.append(m.span())
+        _, indirect_spans = _scan_indirect_injection_markers(cleaned)
+        spans.extend(indirect_spans)
         conf_tokens = {f.token for f in detect_intra_token_confusables(cleaned)}
         if conf_tokens:
             spans.extend(

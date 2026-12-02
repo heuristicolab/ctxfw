@@ -6,6 +6,7 @@ Agent Guidance, Proxy AIMD Scheduler, and SandboxSnapshotStore Rollback Linkage.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import subprocess
 import sys
@@ -336,22 +337,40 @@ def test_proxy_cadence_headers_bypass_sse_and_finops_preservation(tmp_path: Path
         assert captured[-1]["max_tokens"] == 4096
         assert captured[-1]["thinking"] == {"type": "enabled", "budget_tokens": 1024}
 
-        # 3. X-Context-Firewall-Bypass skips Cadence completely (and keeps >40k 413 guard)
-        r_bypass = client.post(
-            "/v1/chat/completions",
-            json={"model": "gpt-4o", "messages": [{"role": "user", "content": "bypass"}]},
-            headers={"X-Context-Firewall-Bypass": "true"},
-        )
-        assert r_bypass.status_code == 200
-        assert r_bypass.headers["X-Firewall-Status"] == "bypassed"
-        assert "X-Cadence-Verdict" not in r_bypass.headers
+        # 3. Authenticated X-Context-Firewall-Bypass skips Cadence completely (and keeps >40k 413 guard)
+        prev_allow = os.environ.get("CTXFW_ALLOW_BYPASS")
+        prev_token = os.environ.get("CTXFW_ADMIN_TOKEN")
+        os.environ["CTXFW_ALLOW_BYPASS"] = "1"
+        os.environ["CTXFW_ADMIN_TOKEN"] = "cadence-test-operator-token"
+        try:
+            auth_bypass_headers = {
+                "X-Context-Firewall-Bypass": "true",
+                "X-Context-Firewall-Admin-Token": "cadence-test-operator-token",
+            }
+            r_bypass = client.post(
+                "/v1/chat/completions",
+                json={"model": "gpt-4o", "messages": [{"role": "user", "content": "bypass"}]},
+                headers=auth_bypass_headers,
+            )
+            assert r_bypass.status_code == 200
+            assert r_bypass.headers["X-Firewall-Status"] == "bypassed"
+            assert "X-Cadence-Verdict" not in r_bypass.headers
 
-        r_413 = client.post(
-            "/v1/messages",
-            json={"model": "claude-3-5-sonnet-20241022", "messages": [{"role": "user", "content": "word " * 45000}]},
-            headers={"X-Context-Firewall-Bypass": "true"},
-        )
-        assert r_413.status_code == 413
+            r_413 = client.post(
+                "/v1/messages",
+                json={"model": "claude-3-5-sonnet-20241022", "messages": [{"role": "user", "content": "word " * 45000}]},
+                headers=auth_bypass_headers,
+            )
+            assert r_413.status_code == 413
+        finally:
+            if prev_allow is None:
+                os.environ.pop("CTXFW_ALLOW_BYPASS", None)
+            else:
+                os.environ["CTXFW_ALLOW_BYPASS"] = prev_allow
+            if prev_token is None:
+                os.environ.pop("CTXFW_ADMIN_TOKEN", None)
+            else:
+                os.environ["CTXFW_ADMIN_TOKEN"] = prev_token
     finally:
         if getattr(app.state, "cadence_store", None) is not None:
             app.state.cadence_store.close()

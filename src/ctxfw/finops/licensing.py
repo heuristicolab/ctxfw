@@ -1,6 +1,7 @@
 # manifest_hash: a425559f56edf617a357d8abbfec0ecbb9591379a696ba28a1e9c9cf57fdfcbc
 """
 src/ctxfw/finops/licensing.py — Sovereign Asymmetric License Verifier & Issuer (v4.1.0)
+manifest_hash_owasp_hardening_2026: ba986ce587710bf2028b112340c229f639fd2fbcb6be7751ac96b4dfe623ad19
 =======================================================================================
 Enforces asymmetric RSA-2048 SHA-256 (EMSA-PKCS1-v1_5) license verification for
 Team Governance ($199 USD/month Flat Squad up to 15 devs & 5 CI/CD repos) and
@@ -13,13 +14,17 @@ import base64
 from datetime import datetime, timedelta, timezone
 from enum import Enum
 import hashlib
+import hmac
 import json
 import os
 from pathlib import Path
 from typing import Any, Optional, Set
+import urllib.error
 import urllib.request
 
 from pydantic import BaseModel, ConfigDict, Field
+
+MAX_REVOCATION_BYTES: int = 65_536
 
 PUBLIC_MODULUS_N_HEX = (
     "5ee7cba92ca23c19a01eb21a8307f2e9fcff902970af0c8ee2be3247119ca55b"
@@ -94,13 +99,55 @@ def _b64url_decode(text: str) -> bytes:
     return base64.urlsafe_b64decode((text + pad).encode("ascii"))
 
 
+def _emsa_pkcs1_v15_encode_bytes(message: bytes, *, key_byte_length: int = KEY_BYTE_LENGTH) -> bytes:
+    """Deterministic EMSA-PKCS1-v1_5 byte encoding over SHA-256(message)."""
+    digest = hashlib.sha256(message).digest()
+    t = _SHA256_ASN1_PREFIX + digest
+    ps_len = key_byte_length - len(t) - 3
+    if ps_len < 8:
+        raise ValueError("RSA key size is too small for EMSA-PKCS1-v1_5 SHA-256 encoding")
+    return b"\x00\x01" + (b"\xff" * ps_len) + b"\x00" + t
+
+
 def _emsa_pkcs1_v15_encode(payload_bytes: bytes) -> int:
     """Deterministic EMSA-PKCS1-v1_5 encoding over SHA-256(CTXFW-LIC-V1: || payload_bytes)."""
-    digest = hashlib.sha256(b"CTXFW-LIC-V1:" + payload_bytes).digest()
-    t = _SHA256_ASN1_PREFIX + digest
-    ps_len = KEY_BYTE_LENGTH - len(t) - 3
-    em = b"\x00\x01" + (b"\xff" * ps_len) + b"\x00" + t
+    em = _emsa_pkcs1_v15_encode_bytes(b"CTXFW-LIC-V1:" + payload_bytes, key_byte_length=KEY_BYTE_LENGTH)
     return int.from_bytes(em, "big")
+
+
+def verify_rsa_pkcs1v15_sha256(
+    message: bytes,
+    signature_b64: str,
+    *,
+    modulus_n: int = PUBLIC_MODULUS_N,
+    exponent_e: int = PUBLIC_EXPONENT_E,
+) -> bool:
+    """Verify an RSA PKCS#1 v1.5 SHA-256 signature against a pinned public key in constant time."""
+    if not isinstance(message, (bytes, bytearray)):
+        return False
+    if not isinstance(signature_b64, str) or not signature_b64.strip():
+        return False
+    if not isinstance(modulus_n, int) or not isinstance(exponent_e, int):
+        return False
+    if modulus_n.bit_length() < 2048 or exponent_e < 3:
+        return False
+
+    key_len = (modulus_n.bit_length() + 7) // 8
+    try:
+        sig_bytes = _b64url_decode(signature_b64.strip())
+    except Exception:
+        return False
+
+    if len(sig_bytes) != key_len:
+        return False
+    sig_int = int.from_bytes(sig_bytes, "big")
+    if sig_int <= 0 or sig_int >= modulus_n:
+        return False
+
+    expected_em = _emsa_pkcs1_v15_encode_bytes(bytes(message), key_byte_length=key_len)
+    verified_int = pow(sig_int, exponent_e, modulus_n)
+    verified_em = verified_int.to_bytes(key_len, "big")
+    return hmac.compare_digest(verified_em, expected_em)
 
 
 def _resolve_raw_license_key(explicit_key: Optional[str] = None) -> str:
@@ -139,27 +186,47 @@ def fetch_revoked_license_ids(
     timeout_sec: float = 1.5,
 ) -> Set[str]:
     """
-    Fetches the static revocation list (`revoked.json`) with zero telemetry egress.
-    Fails open on transient offline/air-gapped network errors so air-gapped VPCs
-    continue operating on valid signed keys until `exp`.
+    Fetches the static revocation list (`revoked.json`) with strict SSRF validation
+    and bounded read cap (<= 65536 bytes).
+
+    URL/SSRF validation errors propagate fail-closed (`SSRFBlockedError`) and are NEVER
+    silenced as an empty `set()`. Transient offline network errors return `set()`.
     """
+    from ctxfw.security.ssrf_guard import SSRFBlockedError, safe_urlopen, validate_outbound_url
+
+    validated_url = validate_outbound_url(url, allow_loopback=False)
+
     if os.environ.get("CTXFW_OFFLINE_LICENSE_CHECK") == "1":
         return set()
+
     try:
-        req = urllib.request.Request(
-            url,
+        with safe_urlopen(
+            validated_url,
+            timeout=timeout_sec,
             headers={"User-Agent": "ctxfw-license-verifier/4.1.0", "Accept": "application/json"},
-            method="GET",
-        )
-        with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
-            if resp.status != 200:
+            allow_loopback=False,
+        ) as resp:
+            status = getattr(resp, "status", 200)
+            if status != 200:
                 return set()
-            data = json.loads(resp.read(65536).decode("utf-8"))
-            if isinstance(data, dict):
-                rev = data.get("revoked", [])
-                if isinstance(rev, list):
-                    return {str(item).strip() for item in rev if item}
-    except Exception:
+            raw_bytes = resp.read(MAX_REVOCATION_BYTES + 1)
+    except SSRFBlockedError:
+        raise
+    except (urllib.error.URLError, TimeoutError, OSError):
+        return set()
+
+    if len(raw_bytes) > MAX_REVOCATION_BYTES:
+        raise ValueError(
+            f"Revocation list payload exceeds maximum allowed {MAX_REVOCATION_BYTES} bytes"
+        )
+
+    try:
+        data = json.loads(raw_bytes.decode("utf-8"))
+        if isinstance(data, dict):
+            rev = data.get("revoked", [])
+            if isinstance(rev, list):
+                return {str(item).strip() for item in rev if item}
+    except (UnicodeDecodeError, json.JSONDecodeError):
         return set()
     return set()
 

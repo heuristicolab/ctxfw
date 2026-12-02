@@ -295,10 +295,19 @@ def test_render_doctor_report_output():
 
 
 def test_cli_init_global_and_repo_subcommands(tmp_path: Path, monkeypatch):
-    """Asserts that handle_init_cli routes --global and --repo flags cleanly."""
+    """Asserts that handle_init_cli routes --global and --repo flags cleanly without mutating real IDE configs."""
     import io
     mock_stdout = io.StringIO()
     monkeypatch.setattr("sys.stdout", mock_stdout)
+
+    fake_home = tmp_path / "isolated_home"
+    fake_appdata = tmp_path / "isolated_appdata"
+    fake_home.mkdir(parents=True, exist_ok=True)
+    fake_appdata.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_home))
+    monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.setenv("USERPROFILE", str(fake_home))
+    monkeypatch.setenv("APPDATA", str(fake_appdata))
 
     # 1. Test --global
     code_global = handle_init_cli(["--global"])
