@@ -22,14 +22,14 @@ No cloud proxy · No vector DB · No telemetry · Pure local stdio
 <td align="center"><b>0.87 ms</b><br><sub>P50 prompt-injection check</sub></td>
 <td align="center"><b>0 / 571</b><br><sub>leaks on live HTTP fuzzer</sub></td>
 <td align="center"><b>0 B</b><br><sub>outbound code egress</sub></td>
-<td align="center"><b>743 / 743</b><br><sub>offline tests (v4.2.2)</sub></td>
+<td align="center"><b>743 / 743</b><br><sub>offline tests (v4.2.3)</sub></td>
 </tr>
 </table>
 
 [Quickstart](#quickstart) • [How It Works](#how-it-works) • [Empirical Benchmarks](#empirical-benchmarks) • [MCP & CLI Reference](#mcp-tools-and-cli-reference) • [Architecture](#architecture) • [Editions](#editions-and-enterprise) • [Docs Index](https://github.com/heuristicolab/ctxfw/blob/main/docs/README.md) • [Changelog](https://github.com/heuristicolab/ctxfw/blob/main/CHANGELOG.md)
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/heuristicolab/ctxfw/main/logos/ctxfw_v411_live_demo.svg" alt="ctxfw v4.2.2 live terminal demo — pre-ingestion prompt-injection gate, AST context pruner, and CI diff gate" width="100%">
+  <img src="https://raw.githubusercontent.com/heuristicolab/ctxfw/main/logos/ctxfw_v411_live_demo.svg" alt="ctxfw v4.2.3 live terminal demo — pre-ingestion prompt-injection gate, AST context pruner, and CI diff gate" width="100%">
 </p>
 
 </div>
@@ -44,7 +44,7 @@ pipx install ctxfw       # Isolated CLI install
 pip install "ctxfw[polyglot,proxy]"  # Add TypeScript/Go/Java Tree-sitter + loopback proxy
 ```
 
-Standalone zero-Python executables (`v4.2.2`) for Linux, macOS, and Windows are published on [GitHub Releases](https://github.com/heuristicolab/ctxfw/releases/latest).
+Standalone zero-Python executables (`v4.2.3`) for Linux, macOS, and Windows are published on [GitHub Releases](https://github.com/heuristicolab/ctxfw/releases/latest).
 
 Configure Claude Code, Claude Desktop, Cursor, and Windsurf in one idempotent command (`.bak.<timestamp>` backups created automatically):
 
@@ -99,7 +99,7 @@ Measured offline (`0 bytes` stdout JSON-RPC leak, `100% PASS` via `ast.parse()`)
 
 **Cost Mechanics:** On cold turns, dynamic tool outputs, or providers without prompt-cache hits, pruning `~72.4%` of peripheral context trims single-turn token mass by `3.62x`; paired with multi-turn trace folding, compounding reaches up to `4.2x` in legacy multi-turn billing models (with provider prompt caching enabled, dollar savings are smaller on repeated prefix tokens while latency and context dilution still improve).
 
-### 2. Security, Regulatory/OCR Suites & Live Production Defense (`ctxfw v4.2.2`)
+### 2. Security, Regulatory/OCR Suites & Live Production Defense (`ctxfw v4.2.3`)
 
 | Suite / Engine | Measured Scope & Benign Sample Size | Recall / Defense Outcome | Controlled False Positive Rate | P50 / P95 Latency | Dossier |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -120,7 +120,7 @@ python benchmarks/run_regulatory_ocr_benchmark.py --json
 
 ### 3. Pre-Ingestion Local Boundary vs. Cloud Runtime WAFs
 
-| Dimension | CTXFW (`v4.2.2`, Pre-Ingestion Local) | Cloud Runtime WAFs (`Lakera`, `Prisma AIRS`, `Protect AI`, `Cloudflare AI`) |
+| Dimension | CTXFW (`v4.2.3`, Pre-Ingestion Local) | Cloud Runtime WAFs (`Lakera`, `Prisma AIRS`, `Protect AI`, `Cloudflare AI`) |
 | :--- | :--- | :--- |
 | **Enforcement Point** | Local AST, CLI, Git Hook, MCP `stdio`, loopback proxy | Cloud HTTP edge after payload assembly |
 | **Data Sovereignty** | `100% Zero-Egress` (RAM + local SQLite WAL) | Outbound code/context transmission to third-party API |
@@ -220,7 +220,7 @@ The entire single-developer CLI, 5-tool MCP server, `SARA` firewall, `SWE-Gate`,
 
 - [Documentation Index (`docs/README.md`)](https://github.com/heuristicolab/ctxfw/blob/main/docs/README.md)
 - [Operating Manual (`USER_MANUAL.md`)](https://github.com/heuristicolab/ctxfw/blob/main/USER_MANUAL.md)
-- [Changelog (`CHANGELOG.md`)](https://github.com/heuristicolab/ctxfw/blob/main/CHANGELOG.md) · [v4.2.2 Release Notes](https://github.com/heuristicolab/ctxfw/blob/main/docs/RELEASE_NOTES_v4.2.2.md) · [v4.2.1 Release Notes](https://github.com/heuristicolab/ctxfw/blob/main/docs/RELEASE_NOTES_v4.2.1.md) · [v4.2.0 Release Notes](https://github.com/heuristicolab/ctxfw/blob/main/docs/RELEASE_NOTES_v4.2.0.md)
+- [Changelog (`CHANGELOG.md`)](https://github.com/heuristicolab/ctxfw/blob/main/CHANGELOG.md) · [v4.2.3 Release Notes](https://github.com/heuristicolab/ctxfw/blob/main/docs/RELEASE_NOTES_v4.2.3.md) · [v4.2.2 Release Notes](https://github.com/heuristicolab/ctxfw/blob/main/docs/RELEASE_NOTES_v4.2.2.md) · [v4.2.1 Release Notes](https://github.com/heuristicolab/ctxfw/blob/main/docs/RELEASE_NOTES_v4.2.1.md) · [v4.2.0 Release Notes](https://github.com/heuristicolab/ctxfw/blob/main/docs/RELEASE_NOTES_v4.2.0.md)
 - [Security Policy (`SECURITY.md`)](https://github.com/heuristicolab/ctxfw/blob/main/SECURITY.md)
 - [Contributing Guide (`CONTRIBUTING.md`)](https://github.com/heuristicolab/ctxfw/blob/main/CONTRIBUTING.md)
 - [Apache 2.0 License (`LICENSE`)](https://github.com/heuristicolab/ctxfw/blob/main/LICENSE)

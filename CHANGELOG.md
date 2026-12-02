@@ -2,6 +2,21 @@
 
 All notable changes to `ctxfw` are documented in this file. The project adheres to semantic versioning (`MAJOR.MINOR.PATCH`).
 
+## [4.2.3] - 2026-12-02
+
+Full release notes: [`docs/RELEASE_NOTES_v4.2.3.md`](docs/RELEASE_NOTES_v4.2.3.md)
+
+### Security (`OWASP Top 10 / ASVS v4.0.3 / LLM Top 10 Core Hardening`)
+- **Proxy, Control Plane Auth & Dual-Stack SSRF Guard (`ctxfw.proxy`, `ctxfw.security.ssrf_guard`, `ctxfw.storage.telemetry`):** Changed default `--host` from `0.0.0.0` to `127.0.0.1`; replaced unauthenticated `X-Context-Firewall-Bypass` with dual-factor operator auth (`CTXFW_ALLOW_BYPASS=1` + constant-time `hmac.compare_digest` against `CTXFW_ADMIN_TOKEN` + audit logging, stripping admin headers upstream); protected `/api/telemetry/{push,stats,export}` and `/dashboard` when `CTXFW_ADMIN_TOKEN` is set or bound outside loopback; enforced dual-stack SSRF validation (`is_loopback` evaluated before `is_reserved` for `::1`) across `UPSTREAM_BASE_URL`, `ANTHROPIC_UPSTREAM_BASE_URL`, and `CTXFW_TELEMETRY_ENDPOINT`; added strict `CTXFW_PROXY_FAIL_CLOSED=1` mode (`503`/`422`); migrated `usd_avoided` to `Decimal` (`ROUND_HALF_EVEN`).
+- **OS Command Injection Remediation (`ctxfw.service`):** Eliminated all `12` `subprocess.run(..., shell=True)` calls across `WindowsServiceManager`, `SystemdServiceManager`, and `DetachedDaemonManager` in favor of explicit `argv` lists (`shell=False`) and strict `validate_exe_path` validation.
+- **FinOps Supply-Chain & Revocation Integrity (`ctxfw.finops`, `ctxfw.cli`):** Enforced HTTPS-only `ssrf_guard`, explicit response caps (`1 MiB` model matrix, `64 KiB` revocations), pinned RSA-2048 SHA-256 signature verification prior to atomic `model_matrix.json` writes, fail-closed SSRF error propagation in `fetch_revoked_license_ids`, and non-zero exit code on rejected `ctxfw config sync-models`.
+- **MCP Stdio Framing & Method Policy (`ctxfw.mcp`):** Bounded `Content-Length` to `[1, 262144]` bytes before reading `stdin` (`-32600`) and blocked `sampling/*` and `elicitation/*` methods (`-32003` + sealed `TraceKit` security block).
+- **SARA Fail-Closed Sanitizer & Multi-Tenant Cache Isolation (`ctxfw.sara.lexical`, `ctxfw.storage.cache`):** Changed `LexicalSanitizer.sanitize` default to `reject_null_bytes=True`; added zero-FP detectors for hidden CSS (`display:none`, `font-size:0`, `opacity:0`), directive HTML comments, extended French `ignorez...` overrides, and cloud metadata / `.env` scavenging; added optional `tenant_id`, `project_id`, and `acl_scope` parameters to `LocalSemanticCache.generate_key()`.
+
+### Verification & Test Isolation
+- Added `SPEC.axioms.md` Appendix M (`manifest_hash: ba986ce587710bf2028b112340c229f639fd2fbcb6be7751ac96b4dfe623ad19`, `ACI: 1.0000`) and `70` defensive OWASP unit tests (`tests/test_owasp_hardening_core.py`), expanding verified offline coverage to `743/743` passing tests.
+- Isolated `Path.home()`, `HOME`, `USERPROFILE`, and `APPDATA` in CLI `--global` init tests (`tests/test_cli_init.py`, `tests/test_installer_and_doctor.py`) so `pytest` never mutates real host IDE MCP configs.
+
 ## [4.2.2] - 2026-11-25
 
 Full release notes: [`docs/RELEASE_NOTES_v4.2.2.md`](docs/RELEASE_NOTES_v4.2.2.md) · Case study: [`docs/case-studies/redteam-mcp-defense-2026-11-25.md`](docs/case-studies/redteam-mcp-defense-2026-11-25.md)

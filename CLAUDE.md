@@ -1,8 +1,8 @@
 <!-- manifest_hash: a7b339f72d2fff530fc1ee29051bd6372b120716035ae37c0b25521d03cccd91 -->
-# CLAUDE.md — Context Firewall (`ctxfw v4.2.2`)
+# CLAUDE.md — Context Firewall (`ctxfw v4.2.3`)
 
 > **Project:** `ctxfw` (`Context Firewall`)  
-> **Canonical Version:** `v4.2.2`  
+> **Canonical Version:** `v4.2.3`  
 > **Domain:** Local Tree-sitter AST Slicing, Prompt-Injection Firewall (`SARA`), Multi-Surface MCP & Loopback Proxy  
 > **Verification Status:** `743 / 743` offline tests passing (`ACI 1.0000`)  
 > **Open Agent Skill:** [`.claude/skills/ctxfw/SKILL.md`](.claude/skills/ctxfw/SKILL.md) (identical mirror of [`skills/ctxfw/SKILL.md`](skills/ctxfw/SKILL.md))
@@ -13,7 +13,7 @@
 
 When a user asks to **install, configure, or walk through running `ctxfw` locally** (for example via Claude Code or Claude Desktop), do **not** run `pytest` first unless the user is developing `ctxfw` itself. Follow these 4 non-destructive steps:
 
-1. **Install `ctxfw` (`v4.2.2`, Python 3.10–3.13):**
+1. **Install `ctxfw` (`v4.2.3`, Python 3.10–3.13):**
    ```bash
    pip install ctxfw                      # Core MCP server, prompt-injection firewall & CLI
    # Or isolated CLI / local checkout / extras:
@@ -54,7 +54,7 @@ For repository maintainers and contributors modifying `src/ctxfw`:
 # Install dev/test dependencies
 pip install -e ".[test]"
 
-# Execute canonical offline test suite (743 / 743 tests passing in v4.2.2)
+# Execute canonical offline test suite (743 / 743 tests passing in v4.2.3)
 pytest tests/ -v --tb=short
 
 # Run repository perimeter gatekeeper & FinOps impact audit

@@ -4,11 +4,11 @@ description: Local Tree-sitter AST context pruner, pre-ingestion prompt-injectio
 ---
 <!-- manifest_hash: a7b339f72d2fff530fc1ee29051bd6372b120716035ae37c0b25521d03cccd91 -->
 
-# ctxfw — Open Agent Skill (`v4.2.2`)
+# ctxfw — Open Agent Skill (`v4.2.3`)
 
 ## 1. Overview & Zero-Egress Boundary
 
-`ctxfw` (`v4.2.2`, Apache-2.0) is a local context firewall and Tree-sitter AST pruner for AI coding agents. It runs strictly on CPU over local stdio or loopback HTTP with zero cloud proxy dependencies, zero vector database, zero telemetry, and `0 B` of outbound source-code egress. Persistent audit ledgers, rule caches, and rate-limit logs operate offline in local SQLite WAL databases.
+`ctxfw` (`v4.2.3`, Apache-2.0) is a local context firewall and Tree-sitter AST pruner for AI coding agents. It runs strictly on CPU over local stdio or loopback HTTP with zero cloud proxy dependencies, zero vector database, zero telemetry, and `0 B` of outbound source-code egress. Persistent audit ledgers, rule caches, and rate-limit logs operate offline in local SQLite WAL databases.
 
 ## 2. Quick Setup & Skill Installation
 

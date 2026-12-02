@@ -457,3 +457,55 @@ Lifecycle states and transition map $\delta(S, E)$ governing deterministic AIMD 
 ### L.5 Formal Proof & Cryptographic Attestation
 - Inductive conservation over `T in [0, burst_capacity * 60_000]` guarantees exact millisecond `retry_after_ms = ceil((K - T) / rpm)` with zero floating-point drift, bounded `<= max_tracked_clients` RAM occupancy, and strictly append-only WAL auditing.
 - Cryptographic manifest seal: `f1329ba99a93db6abeaa6f185ce40327ce2260c53f29ef770477ff1bf22a2546`.
+
+## Appendix M — OWASP Core Security Hardening (`TICKET-CTXFW-OWASP-HARDENING-2026`, v4.2.3)
+- **Status**: `VERIFIED` | **ACI**: `1.0000`
+- **manifest_hash**: `ba986ce587710bf2028b112340c229f639fd2fbcb6be7751ac96b4dfe623ad19`
+
+### M.1 Domain Bounds
+- `proxy_default_host`: IPv4 literal fixed to `"127.0.0.1"` (length `>= 7` and `<= 15`).
+- `outbound_url`: UTF-8 URL string bounded `>= 8` and `<= 2048` characters matching `^https?://[^\s\x00-\x1f\x7f]+$` with zero embedded `@` credentials.
+- `ssrf_max_redirects`: integer bounded `>= 0` and `<= 3`.
+- `exe_path`: executable path string bounded `>= 1` and `<= 1024` characters rejecting `\x00-\x1f`, `\x7f`, quotes, and shell metacharacters.
+- `daemon_pid`: integer process identifier bounded `>= 1` and `<= 4194304`.
+- `max_model_matrix_bytes`: integer read cap fixed at `1048576` bytes; `max_revocation_bytes` fixed at `65536` bytes.
+- `stdio_content_length`: integer framing length bounded `>= 1` and `<= 262144` bytes; `stdio_max_header_lines` bounded `>= 1` and `<= 64`.
+- `cache_scope_field`: optional `tenant_id`, `project_id`, `acl_scope` string bounded `>= 1` and `<= 128` characters matching `^[^\x00-\x1f\x7f]+$`.
+
+### M.2 Finite-State Machine
+- States: `INIT`, `VALIDATING_INPUT`, `VALIDATING_AUTH`, `VALIDATING_SSRF`, `VERIFYING_CRYPTO`, `EXECUTING`, `ALLOWED`, `REJECTED_INPUT`, `REJECTED_AUTH`, `BLOCKED_SSRF`, `REJECTED_CRYPTO`, `BLOCKED_POLICY`, `FAIL_CLOSED_503`, `OFFLINE_DEGRADED`.
+- Transitions `delta(S, E)`:
+  - `delta(INIT, REQUEST_RECEIVED) = VALIDATING_INPUT`
+  - `delta(VALIDATING_INPUT, INVALID_LENGTH_OR_NUL_OR_METACHAR) = REJECTED_INPUT`
+  - `delta(VALIDATING_INPUT, BLOCKED_MCP_METHOD) = BLOCKED_POLICY`
+  - `delta(VALIDATING_INPUT, INPUT_OK_NEEDS_AUTH) = VALIDATING_AUTH`
+  - `delta(VALIDATING_INPUT, INPUT_OK_NEEDS_SSRF) = VALIDATING_SSRF`
+  - `delta(VALIDATING_AUTH, TOKEN_MISSING_OR_MISMATCH) = REJECTED_AUTH`
+  - `delta(VALIDATING_AUTH, AUTH_OK) = VALIDATING_SSRF`
+  - `delta(VALIDATING_SSRF, UNSAFE_SCHEME_IP_OR_METADATA) = BLOCKED_SSRF`
+  - `delta(VALIDATING_SSRF, URL_SAFE_NEEDS_SIG) = VERIFYING_CRYPTO`
+  - `delta(VERIFYING_CRYPTO, OVERSIZE_OR_SIG_INVALID) = REJECTED_CRYPTO`
+  - `delta(VERIFYING_CRYPTO, NETWORK_UNREACHABLE) = OFFLINE_DEGRADED`
+  - `delta(VERIFYING_CRYPTO, SIG_VERIFIED) = EXECUTING`
+  - `delta(EXECUTING, INSPECTION_ERROR_FAIL_CLOSED) = FAIL_CLOSED_503`
+  - `delta(EXECUTING, COMPLETED) = ALLOWED`
+
+### M.3 Error Taxonomy
+- Class 1 (`TRANSIENT`): Upstream timeout or offline `URLError` during license revocation lookup (after URL/SSRF verification passes) -> Graceful offline fallback (`set()`).
+- Class 2 (`DETERMINISTIC`): Out-of-bounds `Content-Length` outside `[1, 262144]` (JSON-RPC `-32600`), NUL bytes under default `LexicalSanitizer.sanitize`, invalid `exe_path`, oversized payloads (`> 1048576` / `> 65536`), or malformed cache scope strings -> Synchronous fail-closed rejection (`ValueError` / HTTP `422` / JSON-RPC `-32600`).
+- Class 3 (`BUSINESS`): Disabled operational bypass (`CTXFW_ALLOW_BYPASS != "1"`), inspection failure under `CTXFW_PROXY_FAIL_CLOSED=1` (HTTP `503`/`422`), or missing remote catalog signature -> Explicit rejection leaving local state untouched.
+- Class 4 (`SECURITY`): SSRF target (`file://`, credentials, `169.254.169.254`, `metadata.google.internal`, private/link-local IP), unauthenticated control-plane/bypass access (HTTP `401`/`403`), RSA-2048 signature tampering, blocked MCP `sampling/` or `elicitation/` call (JSON-RPC `-32003` + sealed `TraceKit` block), shell injection in `service.py`, or indirect prompt injection -> Fail-closed quarantine/rejection with audit telemetry.
+
+### M.4 Negative Invariants (Floor of 5 Required)
+1. `ctxfw.proxy.main` shall never bind to `0.0.0.0` by default; the default `--host` listener address shall strictly be `127.0.0.1`.
+2. `ctxfw.proxy` shall never permit unauthenticated bypass via `X-Context-Firewall-Bypass` or expose control-plane routes unauthenticated when `CTXFW_ADMIN_TOKEN` is configured or when bound outside loopback (`127.0.0.1` / `::1`).
+3. `ctxfw.security.ssrf_guard.validate_outbound_url` shall never allow `file://`, embedded credentials, cloud metadata (`169.254.169.254`, `metadata.google.internal`), private/link-local IPs, or plaintext `http://` unless explicit `allow_loopback=True` targets loopback, and shall never evaluate `ip_obj.is_loopback` after `ip_obj.is_reserved`.
+4. `ctxfw.proxy` shall never silently fall back to `fail-open` when `CTXFW_PROXY_FAIL_CLOSED=1` is enabled and shall never use floating-point intermediate arithmetic for `usd_avoided` (enforcing `Decimal` with `ROUND_HALF_EVEN`).
+5. `ctxfw.service` shall never invoke `subprocess.run(..., shell=True)` and shall never accept an `exe_path` containing NUL bytes, line breaks, quotes, or shell metacharacters.
+6. `ctxfw.finops.sync_model_matrix` and `fetch_revoked_license_ids` shall never read unbounded responses (`> 1048576` / `> 65536` bytes), `sync_model_matrix` shall never overwrite `model_matrix.json` without verified RSA-2048 signature, and `fetch_revoked_license_ids` shall never silence URL/SSRF errors as `set()`.
+7. `ctxfw.mcp.MCPServer` shall never call `sys.stdin.read(content_length)` without validating `1 <= content_length <= 262144` (`-32600`) and shall never execute `sampling/` or `elicitation/` methods (`-32003` + `TraceKit` seal).
+8. `LexicalSanitizer.sanitize` shall never default to `reject_null_bytes=False`, and `LocalSemanticCache.generate_key` shall never collide across distinct `(tenant_id, project_id, acl_scope)` scopes.
+
+### M.5 Formal Proof & Cryptographic Attestation
+- Finite bounds across stdio framing (`<= 262144` bytes, `<= 64` headers), HTTP downloads (`<= 1 MiB` / `<= 64 KiB`, `<= 3` verified redirects), constant-time `hmac.compare_digest` verification, pinned RSA-2048 `EMSA-PKCS1-v1_5` signature verification, and canonical JSON multi-tenant key encoding guarantee linear termination and fail-closed perimeter defense.
+- Cryptographic manifest seal: `ba986ce587710bf2028b112340c229f639fd2fbcb6be7751ac96b4dfe623ad19`.

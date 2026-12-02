@@ -1,8 +1,8 @@
 <!-- manifest_hash: a7b339f72d2fff530fc1ee29051bd6372b120716035ae37c0b25521d03cccd91 -->
-# AGENTS.md — Setup Walkthrough & Engineering Guide (`ctxfw v4.2.2`)
+# AGENTS.md — Setup Walkthrough & Engineering Guide (`ctxfw v4.2.3`)
 
 > **Project:** `ctxfw` (Local Context Firewall & Tree-sitter AST Pruner)  
-> **Release:** `v4.2.2` (Apache-2.0)  
+> **Release:** `v4.2.3` (Apache-2.0)  
 > **Verification:** `743 / 743` offline tests passing · `0 B` outbound network egress in data plane  
 > **Skill Definition:** [`skills/ctxfw/SKILL.md`](skills/ctxfw/SKILL.md) (mirrored in [`.claude/skills/ctxfw/SKILL.md`](.claude/skills/ctxfw/SKILL.md))
 
@@ -14,7 +14,7 @@ If a user asks you to **"Install, configure, and walk me through running `https:
 
 - **Agent Rule:** Do **not** run `pytest` first unless the user explicitly asked to contribute to or test `ctxfw` source code (`pytest` requires `.[test]` developer dependencies).
 
-### Step 1 — Install `ctxfw` (`v4.2.2`, Python 3.10–3.13)
+### Step 1 — Install `ctxfw` (`v4.2.3`, Python 3.10–3.13)
 
 ```bash
 pip install ctxfw                      # Core MCP server, prompt-injection firewall & CLI
@@ -91,7 +91,7 @@ For developers modifying `ctxfw` itself:
 
 ```bash
 pip install -e ".[test]"
-pytest tests/ -v --tb=short   # 743 / 743 offline tests passing on v4.2.2
+pytest tests/ -v --tb=short   # 743 / 743 offline tests passing on v4.2.3
 ctxfw ci                      # Repository perimeter gatekeeper & FinOps audit
 ctxfw init --repo .           # Optional: install SPEC.axioms.md and pre-commit sentry
 ```
