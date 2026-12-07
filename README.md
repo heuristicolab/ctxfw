@@ -55,7 +55,7 @@ ctxfw init --repo .      # Install deterministic pre-commit specification gate
 ctxfw doctor             # Verify installation & local SQLite WAL integrity
 ```
 
-Reusable Agent Skill (`SKILL.md`) and guided walkthroughs for Claude Code, Cursor, and Antigravity: [skills/ctxfw/SKILL.md](https://github.com/heuristicolab/ctxfw/blob/main/skills/ctxfw/SKILL.md) · [AGENTS.md](https://github.com/heuristicolab/ctxfw/blob/main/AGENTS.md) · [CLAUDE.md](https://github.com/heuristicolab/ctxfw/blob/main/CLAUDE.md).
+Reusable Agent Skill (`SKILL.md`) and guided walkthroughs for Claude Code, Cursor, and Antigravity: [skills/ctxfw/SKILL.md](https://github.com/heuristicolab/ctxfw/blob/main/skills/ctxfw/SKILL.md) · [AGENTS.md](https://github.com/heuristicolab/ctxfw/blob/main/AGENTS.md) · [CLAUDE.md](https://github.com/heuristicolab/ctxfw/blob/main/CLAUDE.md)
 
 For non-MCP agents (Aider, OpenCode Interpreter, Continue.dev), start the local loopback proxy:
 
