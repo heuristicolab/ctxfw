@@ -226,7 +226,7 @@ def test_deficient_brief_ambiguous_bounds():
 
 
 def test_cli_spec_verify_compliant(tmp_path: Path, capsys: pytest.CaptureFixture):
-    """Test CLI verification of compliant brief yields exit code 0 and READY FOR FORGE."""
+    """Test CLI verification of compliant brief yields exit code 0 and SPECIFICATION VERIFIED."""
     spec_file = tmp_path / "compliant_brief.md"
     spec_file.write_text(COMPLIANT_BRIEF_MARKDOWN, encoding="utf-8")
 
@@ -234,7 +234,7 @@ def test_cli_spec_verify_compliant(tmp_path: Path, capsys: pytest.CaptureFixture
     assert exit_code == 0
 
     captured = capsys.readouterr()
-    assert "[PASS] READY FOR FORGE" in captured.out
+    assert "[PASS] SPECIFICATION VERIFIED" in captured.out
     assert "ACI Score:" in captured.out
     assert "Negative Invariants Count:  5" in captured.out
     assert "Manifest Hash (SHA-256):" in captured.out
@@ -279,7 +279,7 @@ def test_cli_subprocess_invocation(tmp_path: Path):
         text=True,
     )
     assert proc.returncode == 0
-    assert "[PASS] READY FOR FORGE" in proc.stdout
+    assert "[PASS] SPECIFICATION VERIFIED" in proc.stdout
 
     bad_file = tmp_path / "bad.md"
     bad_file.write_text(DEFICIENT_BRIEF_NO_NEGATIVES, encoding="utf-8")
@@ -386,3 +386,47 @@ def test_mcp_tools_call_missing_parameter():
     result = resp.get("result", {})
     assert result.get("isError") is True
     assert "Parameter 'brief_text' is required" in result["content"][0]["text"]
+
+
+def test_starter_axiom_templates_verify_offline():
+    """Verify all 3 published starter templates pass offline spec verification with zero Plane-1 leaks."""
+    repo_root = Path(__file__).resolve().parents[1]
+    templates_dir = repo_root / "skills" / "ctxfw" / "templates"
+    expected_files = (
+        "api-backend.axioms.md",
+        "payments-ledger.axioms.md",
+        "mcp-tool-wrapper.axioms.md",
+    )
+    forbidden_terms = (
+        "SONT-SWSEC",
+        "SONT-AGENTIC",
+        "SONT-HYPER",
+        ".sont",
+        "seal-swsec-baseline",
+        "Stafford Beer",
+        "vibe coder",
+    )
+    for fname in expected_files:
+        path = templates_dir / fname
+        assert path.is_file(), f"Missing starter template: {path}"
+        content = path.read_text(encoding="utf-8")
+        res = evaluate_specification(content)
+        assert res.status == QuarantineStatus.VERIFIED.value, f"{fname} quarantined: {res.remediation_notes}"
+        assert res.aci_score >= 0.9000
+        assert res.negative_invariants_count >= 5
+        lowered = content.lower()
+        for term in forbidden_terms:
+            assert term.lower() not in lowered, f"Forbidden term {term!r} found in {fname}"
+
+
+def test_published_skill_mirror_parity_and_sober_banners():
+    """Verify skills/ctxfw/SKILL.md mirrors .claude/skills/ctxfw/SKILL.md and CLI banners stay sober."""
+    from ctxfw.installer import BANNER
+
+    repo_root = Path(__file__).resolve().parents[1]
+    primary_skill = (repo_root / "skills" / "ctxfw" / "SKILL.md").read_text(encoding="utf-8")
+    claude_mirror = (repo_root / ".claude" / "skills" / "ctxfw" / "SKILL.md").read_text(encoding="utf-8")
+    assert primary_skill == claude_mirror
+    assert "SKUNK WORKS" not in BANNER
+    assert "DEFENSE GRADE" not in BANNER
+

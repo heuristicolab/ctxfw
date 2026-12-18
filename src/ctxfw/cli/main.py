@@ -1,6 +1,7 @@
-# manifest_hash: a425559f56edf617a357d8abbfec0ecbb9591379a696ba28a1e9c9cf57fdfcbc
+# manifest_hash: 202727598d7b08a5cd0e2c639fc138317365d2658346678625d7ab5082d09471
 # manifest_hash_hardening_c1: aad104b6b66067be4bcce9ec6297c4de2822cf1d3c38a76e79e04cf147f62dd9
 # manifest_hash_owasp_hardening_2026: ba986ce587710bf2028b112340c229f639fd2fbcb6be7751ac96b4dfe623ad19
+# manifest_hash_phase1_consolidation: 202727598d7b08a5cd0e2c639fc138317365d2658346678625d7ab5082d09471
 """
 src/ctxfw/cli/main.py — Unified Command Line Interface for Context Firewall (v4.1.0)
 Axiom Manifest Hash: a425559f56edf617a357d8abbfec0ecbb9591379a696ba28a1e9c9cf57fdfcbc
@@ -488,7 +489,7 @@ def run_spec_verify(file_path_str: str) -> int:
     sys.stdout.write(f"{CLR_GRAPHITE}" + "-" * 72 + f"{CLR_RESET}\n")
 
     if result.status == "VERIFIED":
-        sys.stdout.write(f"Final Verdict:              {CLR_EMERALD}[PASS] READY FOR FORGE{CLR_RESET}\n")
+        sys.stdout.write(f"Final Verdict:              {CLR_EMERALD}[PASS] SPECIFICATION VERIFIED{CLR_RESET}\n")
         sys.stdout.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
         return 0
     else:

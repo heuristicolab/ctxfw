@@ -160,15 +160,13 @@ python benchmarks/run_regulatory_ocr_benchmark.py --json
 | `ctxfw benchmark ./src [--format json]` | Measure real AST token reduction and projected savings on a repository |
 | `ctxfw audit` / `ctxfw report` / `ctxfw service` | Export local FinOps reports or manage background OS service |
 
-**Agent Skills & Ecosystem Directories:**
+**Agent Skill & Ecosystem Directories:**
 
 ```bash
-npx -y skills add heuristicolab/ctxfw --skill context-firewall --agent claude-code
-npx -y skills add heuristicolab/ctxfw --skill axiom-sieve --agent claude-code
-npx -y skills add heuristicolab/ctxfw --skill eval-benchmark --agent claude-code
-npx -y skills add heuristicolab/ctxfw --skill precommit-sentry --agent claude-code
+npx -y skills add heuristicolab/ctxfw --skill ctxfw
 ```
 
+- **Skill & Starter Templates:** [skills/ctxfw/SKILL.md](https://github.com/heuristicolab/ctxfw/blob/main/skills/ctxfw/SKILL.md) (with starter `SPEC.axioms.md` briefs for `api-backend`, `payments-ledger`, and `mcp-tool-wrapper` in [skills/ctxfw/templates/](https://github.com/heuristicolab/ctxfw/tree/main/skills/ctxfw/templates)).
 - **Standards & Registries:** [OWASP DevSecOps Guideline](https://github.com/OWASP/DevSecOpsGuideline/blob/master/current-version/2-Process/2-2-Develop/2-2-5-AI-Agent-and-MCP-Security.md#open-source) · [Official Anthropic MCP Registry (`io.github.heuristicolab/ctxfw`)](https://registry.modelcontextprotocol.io/v0/servers?search=ctxfw) · [Glama MCP (`Grade A`)](https://glama.ai/mcp/servers/heuristicolab/ctxfw) · [Skills Directory](https://www.skillsdirectory.com/authors/heuristicolab) · [MCPMarket](https://mcpmarket.com/server/ctxfw) · [PulseMCP](https://www.pulsemcp.com/servers?q=ctxfw) · [DevList](https://devlist.app/listings/ctxfw-context-firewall).
 
 ---

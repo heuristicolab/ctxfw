@@ -1,4 +1,4 @@
-# manifest_hash: 4a446cfc7aa488cc2b193750e694b95f5b66d694387ecd5b66d2090c0303f6be
+# manifest_hash: 202727598d7b08a5cd0e2c639fc138317365d2658346678625d7ab5082d09471
 """
 src/ctxfw/installer.py — Zero-Touch Industrialization & Diagnostics Engine
 Axiom Manifest Hash: f1e4295bef2f28f87c0364875bba0ea956fa38bdb1bcf0fb0671f4b4242d1a6e
@@ -7,6 +7,7 @@ manifest_hash_wave1a: 4b3c6d65f2aeffd4fcfd8ecf166c4983ef94b046d3c9b7fd5e391811d3
 manifest_hash_wave1b: ebbcd0d607fa09a71dda690ea76104d762b3f279cde258f64917421d39a249f4
 manifest_hash_hardening_c1: aad104b6b66067be4bcce9ec6297c4de2822cf1d3c38a76e79e04cf147f62dd9
 manifest_hash_v42_r2: cf0e30f7ed19bc43c700dc8f7d845c5f23011472fcd46d614602865b6be043d1
+manifest_hash_phase1_consolidation: 202727598d7b08a5cd0e2c639fc138317365d2658346678625d7ab5082d09471
 
 Provides zero-touch onboarding, idempotent IDE configuration injection,
 multiplatform pre-commit hook deployment, and comprehensive self-diagnostics.
@@ -31,7 +32,7 @@ VERSION: str = __version__
 
 
 # -----------------------------------------------------------------------------
-# Tactical ANSI Color Palette (Zero-Dependency) & Skunk Works Branding
+# ANSI Color Palette (Zero-Dependency) & CLI Header
 # -----------------------------------------------------------------------------
 
 CLR_RESET = "\033[0m"
@@ -49,12 +50,12 @@ BANNER = rf"""
  ██║        ██║    ██╔██╗ ██╔══╝  ██║███╗██║
  ╚██████╗   ██║   ██╔╝ ██╗██║     ╚███╔███╔╝
   ╚═════╝   ╚═╝   ╚═╝  ╚═╝╚═╝      ╚══╝╚══╝  v{__version__}
- ░░░ HEURISTICO LAB // SKUNK WORKS DIVISION // DEFENSE GRADE ░░░
+ ░░░ HEURISTICO LAB // LOCAL CONTEXT FIREWALL & AST PRUNER ░░░
 """
 
 
 def print_defense_banner(stream=None) -> None:
-    """Renders the brutalist defense-grade ASCII banner with UTF-8 encoding safeguard."""
+    """Renders the CLI header banner with UTF-8 encoding safeguard."""
     out = stream if stream is not None else sys.stdout
     is_tty = getattr(out, "isatty", lambda: False)()
 
@@ -87,7 +88,7 @@ def print_defense_banner(stream=None) -> None:
         "  / __ /_  __/ |/ / __/ | /| / /\n"
         f" / /_/ // /  |   / _/ | |/ |/ /  v{__version__}\n"
         " \\____//_/  /_/|_/_/   |__/|__/\n"
-        " *** HEURISTICO LAB // SKUNK WORKS DIVISION // DEFENSE GRADE ***\n\n"
+        " *** HEURISTICO LAB // LOCAL CONTEXT FIREWALL & AST PRUNER ***\n\n"
         f"{CLR_RESET}"
     )
     try:
