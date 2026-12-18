@@ -4,7 +4,7 @@
 > **Project:** `ctxfw` (`Context Firewall`)  
 > **Canonical Version:** `v4.2.3`  
 > **Domain:** Local Tree-sitter AST Slicing, Prompt-Injection Firewall (`SARA`), Multi-Surface MCP & Loopback Proxy  
-> **Verification Status:** `743 / 743` offline tests passing (`ACI 1.0000`)  
+> **Verification Status:** `745 / 745` offline tests passing (`ACI 1.0000`)  
 > **Open Agent Skill:** [`.claude/skills/ctxfw/SKILL.md`](.claude/skills/ctxfw/SKILL.md) (identical mirror of [`skills/ctxfw/SKILL.md`](skills/ctxfw/SKILL.md))
 
 ---
@@ -54,7 +54,7 @@ For repository maintainers and contributors modifying `src/ctxfw`:
 # Install dev/test dependencies
 pip install -e ".[test]"
 
-# Execute canonical offline test suite (743 / 743 tests passing in v4.2.3)
+# Execute canonical offline test suite (745 / 745 tests passing in v4.2.3)
 pytest tests/ -v --tb=short
 
 # Run repository perimeter gatekeeper & FinOps impact audit
