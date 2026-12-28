@@ -1,5 +1,6 @@
+# manifest_hash_ux_v43: 4ce67bc167260ac9647af6e541272502fc1588fa8b0e44924cd2bbf24d721fbc
 """
-src/ctxfw/gatekeeper.py — CI/CD Context Firewall Gatekeeper & PR Impact Analyzer (v3.4.0)
+src/ctxfw/gatekeeper.py — CI/CD Context Firewall Gatekeeper & PR Impact Analyzer 
 Analyzes Git changesets, establishes topological dependency perimeters (D0/D1/D2+),
 and generates GitHub Actions Job Summaries with FinOps token accounting.
 """
@@ -11,6 +12,7 @@ import subprocess
 import sys
 from typing import Any, Dict, List, Optional
 
+from ctxfw import __version__
 from ctxfw.core.contracts import (
     OptimizationRequestDTO,
     PruningDepth,
@@ -178,6 +180,7 @@ class CIGatekeeper:
         self,
         classified: Dict[str, Dict[str, Any]],
         price_per_million_tokens: float = 3.0,
+        include_pre_commit: bool = False,
     ) -> str:
         """Renders GitHub Actions Job Summary markdown report."""
         if not classified:
@@ -225,18 +228,21 @@ class CIGatekeeper:
             f"- **Net Context Tokens Saved**: {total_tokens_saved:,} ({aggregate_pct:.1f}% net reduction)",
             f"- **Projected Cost Avoidance**: ${cost_avoidance_usd:.4f} USD (@ ${price_per_million_tokens:.2f}/1M tokens)",
             "",
-            "### Pre-Commit Hook Configuration",
-            "```yaml",
-            PRE_COMMIT_CONFIG_TEMPLATE.strip(),
-            "```",
-            "",
         ])
+        if include_pre_commit:
+            lines.extend([
+                "### Pre-Commit Hook Configuration",
+                "```yaml",
+                PRE_COMMIT_CONFIG_TEMPLATE.strip(),
+                "```",
+                "",
+            ])
 
         return "\n".join(lines)
 
 
 def main():
-    parser = argparse.ArgumentParser(description="ctxfw-ci — Context Firewall CI Gatekeeper (v3.4.0)")
+    parser = argparse.ArgumentParser(description=f"ctxfw ci: Context Firewall CI gatekeeper (v{__version__})")
     parser.add_argument("--base", type=str, default=None, help="Base git commit / branch")
     parser.add_argument("--head", type=str, default=None, help="Head git commit / branch")
     parser.add_argument("--files", nargs="*", default=None, help="Explicit list of files to inspect")
@@ -253,7 +259,9 @@ def main():
     )
 
     classified = gatekeeper.classify_perimeter(changed_files)
-    summary_md = gatekeeper.generate_markdown_summary(classified)
+    summary_md = gatekeeper.generate_markdown_summary(
+        classified, include_pre_commit=bool(args.generate_pre_commit)
+    )
 
     if args.output:
         out_path = Path(args.output).resolve()

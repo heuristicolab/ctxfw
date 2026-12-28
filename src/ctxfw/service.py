@@ -1,6 +1,7 @@
 # manifest_hash: ba986ce587710bf2028b112340c229f639fd2fbcb6be7751ac96b4dfe623ad19
+# manifest_hash_ux_v43: 4ce67bc167260ac9647af6e541272502fc1588fa8b0e44924cd2bbf24d721fbc
 """
-src/ctxfw/service.py — Background Service Manager for Windows & systemd (v3.5.0)
+src/ctxfw/service.py — Background service manager for Windows & systemd (macOS: see launchd note)
 Provides native OS daemon lifecycle integration without shell invocation (shell=False):
 - Windows Service Manager (sc.exe via explicit argv)
 - Linux / POSIX systemd unit file generator and systemctl controller (explicit argv)
@@ -17,11 +18,11 @@ import signal
 import subprocess
 import sys
 from typing import Dict, List, Optional
-
-import httpx
+import urllib.request
 
 from ctxfw.storage.cache import get_canonical_cache_path
 
+DEFAULT_SERVICE_PORT: int = 8765
 MAX_EXE_PATH_LEN: int = 1024
 MIN_DAEMON_PID: int = 1
 MAX_DAEMON_PID: int = 4_194_304
@@ -65,11 +66,19 @@ def get_executable_command() -> str:
     return f"{validated_py} -m ctxfw.cli"
 
 
-def _resolve_bin_command(exe_path: Optional[str]) -> str:
+def _validate_port(port: int) -> int:
+    """Validate TCP port bounds [1, 65535]."""
+    if isinstance(port, bool) or not isinstance(port, int) or not (1 <= port <= 65535):
+        raise ValueError("port must be an integer in [1, 65535]")
+    return port
+
+
+def _resolve_bin_command(exe_path: Optional[str], port: int = DEFAULT_SERVICE_PORT) -> str:
     """Resolve and validate service executable command string for Windows/systemd."""
+    suffix = "" if _validate_port(port) == DEFAULT_SERVICE_PORT else f" --port {port}"
     if exe_path is not None:
-        return f"{validate_exe_path(exe_path)} proxy"
-    return f"{get_executable_command()} proxy"
+        return f"{validate_exe_path(exe_path)} proxy{suffix}"
+    return f"{get_executable_command()} proxy{suffix}"
 
 
 # =========================================================================
@@ -81,8 +90,8 @@ class WindowsServiceManager:
     DISPLAY_NAME = "Context Firewall Gateway"
 
     @classmethod
-    def generate_install_argv(cls, exe_path: Optional[str] = None) -> List[str]:
-        bin_cmd = _resolve_bin_command(exe_path)
+    def generate_install_argv(cls, exe_path: Optional[str] = None, port: int = DEFAULT_SERVICE_PORT) -> List[str]:
+        bin_cmd = _resolve_bin_command(exe_path, port)
         return [
             "sc.exe",
             "create",
@@ -96,13 +105,13 @@ class WindowsServiceManager:
         ]
 
     @classmethod
-    def generate_install_command(cls, exe_path: Optional[str] = None) -> str:
-        bin_cmd = _resolve_bin_command(exe_path)
+    def generate_install_command(cls, exe_path: Optional[str] = None, port: int = DEFAULT_SERVICE_PORT) -> str:
+        bin_cmd = _resolve_bin_command(exe_path, port)
         return f'sc.exe create {cls.SERVICE_NAME} binPath= "{bin_cmd}" start= auto DisplayName= "{cls.DISPLAY_NAME}"'
 
     @classmethod
-    def install(cls, exe_path: Optional[str] = None) -> bool:
-        argv = cls.generate_install_argv(exe_path)
+    def install(cls, exe_path: Optional[str] = None, port: int = DEFAULT_SERVICE_PORT) -> bool:
+        argv = cls.generate_install_argv(exe_path, port)
         p = subprocess.run(argv, shell=False, capture_output=True, text=True)
         return p.returncode == 0
 
@@ -151,11 +160,16 @@ class SystemdServiceManager:
         return ["systemctl", *args]
 
     @classmethod
-    def generate_unit_content(cls, exe_path: Optional[str] = None, user_mode: bool = False) -> str:
-        exec_start = _resolve_bin_command(exe_path)
+    def generate_unit_content(
+        cls,
+        exe_path: Optional[str] = None,
+        user_mode: bool = False,
+        port: int = DEFAULT_SERVICE_PORT,
+    ) -> str:
+        exec_start = _resolve_bin_command(exe_path, port)
         user_line = "" if user_mode else "User=ctxfw\nGroup=ctxfw\n"
         return f"""[Unit]
-Description=Context Firewall Reverse Proxy Gateway (Zero-Python Sovereign Service)
+Description=Context Firewall Reverse Proxy Gateway (local)
 After=network.target
 
 [Service]
@@ -177,8 +191,13 @@ WantedBy=multi-user.target
         return Path("/etc/systemd/system") / cls.SERVICE_NAME
 
     @classmethod
-    def install(cls, exe_path: Optional[str] = None, user_mode: bool = False) -> bool:
-        unit_content = cls.generate_unit_content(exe_path, user_mode)
+    def install(
+        cls,
+        exe_path: Optional[str] = None,
+        user_mode: bool = False,
+        port: int = DEFAULT_SERVICE_PORT,
+    ) -> bool:
+        unit_content = cls.generate_unit_content(exe_path, user_mode, port)
         unit_path = cls.get_unit_path(user_mode)
         try:
             unit_path.parent.mkdir(parents=True, exist_ok=True)
@@ -193,6 +212,22 @@ WantedBy=multi-user.target
                 shell=False,
                 check=False,
             )
+            return True
+        except Exception:
+            return False
+
+    @classmethod
+    def uninstall(cls, user_mode: bool = False) -> bool:
+        """Stop, disable, and remove the systemd unit file."""
+        try:
+            for action in ("stop", "disable"):
+                subprocess.run(
+                    cls._systemctl_argv(action, cls.SERVICE_NAME, user_mode=user_mode),
+                    shell=False,
+                    check=False,
+                )
+            cls.get_unit_path(user_mode).unlink(missing_ok=True)
+            subprocess.run(cls._systemctl_argv("daemon-reload", user_mode=user_mode), shell=False, check=False)
             return True
         except Exception:
             return False
@@ -237,7 +272,7 @@ WantedBy=multi-user.target
 class DetachedDaemonManager:
 
     @classmethod
-    def start_detached(cls, port: int = 8080, host: str = "127.0.0.1") -> int:
+    def start_detached(cls, port: int = DEFAULT_SERVICE_PORT, host: str = "127.0.0.1") -> int:
         """Starts ctxfw proxy in a detached background process and saves PID."""
         pid_file = get_pid_file_path()
         if pid_file.is_file():
@@ -304,12 +339,11 @@ class DetachedDaemonManager:
             return False
 
     @classmethod
-    def check_health(cls, port: int = 8080) -> bool:
-        """Checks if the proxy service is actively listening on health endpoint."""
+    def check_health(cls, port: int = DEFAULT_SERVICE_PORT) -> bool:
+        """Checks if the proxy service is actively listening on health endpoint (stdlib only)."""
         try:
-            with httpx.Client(timeout=1.0) as client:
-                r = client.get(f"http://127.0.0.1:{port}/health")
-                return r.status_code == 200
+            with urllib.request.urlopen(f"http://127.0.0.1:{int(port)}/health", timeout=1.0) as resp:
+                return getattr(resp, "status", 200) == 200
         except Exception:
             return False
 
@@ -318,7 +352,7 @@ def handle_service_command(args: list[str]) -> int:
     """Dispatches `ctxfw service` subcommands."""
     parser = argparse.ArgumentParser(
         prog="ctxfw service",
-        description="ctxfw service — Background Service Lifecycle Manager (Windows & systemd)",
+        description="ctxfw service: background service lifecycle manager (Windows sc.exe & Linux systemd)",
     )
     parser.add_argument(
         "action",
@@ -326,7 +360,7 @@ def handle_service_command(args: list[str]) -> int:
         help="Service lifecycle action",
     )
     parser.add_argument("--user", action="store_true", help="Use systemd user service on Linux")
-    parser.add_argument("--port", type=int, default=8080, help="Proxy port")
+    parser.add_argument("--port", type=int, default=DEFAULT_SERVICE_PORT, help=f"Proxy port (default: {DEFAULT_SERVICE_PORT})")
     opts = parser.parse_args(args)
 
     system = platform.system()
@@ -334,16 +368,24 @@ def handle_service_command(args: list[str]) -> int:
     if opts.action == "generate":
         if system == "Windows":
             print("[*] Windows Service Command (Run as Administrator):")
-            print(f"    {WindowsServiceManager.generate_install_command()}")
+            print(f"    {WindowsServiceManager.generate_install_command(port=opts.port)}")
         else:
             print("[*] systemd Unit File Content:")
-            print(SystemdServiceManager.generate_unit_content(user_mode=opts.user))
+            print(SystemdServiceManager.generate_unit_content(user_mode=opts.user, port=opts.port))
         return 0
+
+    if system == "Darwin":
+        sys.stderr.write(
+            "[ERROR] macOS uses launchd, not systemd or sc.exe, so 'ctxfw service' is not supported here.\n"
+            f"        Run the proxy in a terminal instead: ctxfw proxy --port {opts.port}\n"
+            "        To start it at login, create a launchd agent in ~/Library/LaunchAgents that runs that command.\n"
+        )
+        return 1
 
     if system == "Windows":
         if opts.action == "install":
-            ok = WindowsServiceManager.install()
-            print(f"[*] Windows Service install: {'OK' if ok else 'FAILED (se requieren permisos de Administrador)'}")
+            ok = WindowsServiceManager.install(port=opts.port)
+            print(f"[*] Windows Service install: {'OK' if ok else 'FAILED (Administrator privileges required)'}")
             return 0 if ok else 1
         elif opts.action == "start":
             ok = WindowsServiceManager.start()
@@ -364,7 +406,7 @@ def handle_service_command(args: list[str]) -> int:
     else:
         # Linux / POSIX systemd
         if opts.action == "install":
-            ok = SystemdServiceManager.install(user_mode=opts.user)
+            ok = SystemdServiceManager.install(user_mode=opts.user, port=opts.port)
             print(f"[*] systemd install: {'OK' if ok else 'FAILED'}")
             return 0 if ok else 1
         elif opts.action == "start":
@@ -379,5 +421,9 @@ def handle_service_command(args: list[str]) -> int:
             info = SystemdServiceManager.status(user_mode=opts.user)
             print(f"[*] Service: {info['service']} | Status: {info['status']}")
             return 0
+        elif opts.action == "uninstall":
+            ok = SystemdServiceManager.uninstall(user_mode=opts.user)
+            print(f"[*] systemd uninstall: {'OK' if ok else 'FAILED'}")
+            return 0 if ok else 1
 
     return 0

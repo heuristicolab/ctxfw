@@ -54,7 +54,7 @@ def test_cli_trace_verify_empty_and_unpopulated(isolated_tracekit_db: Path, monk
     assert "Total Blocks Audited:" in out
     assert "Latest Block Digest:" in out
     assert "Tamper Detected:" in out
-    assert "tamper_detected:       False" in out
+    assert "Tamper Detected:       False" in out
     assert "0" in out
 
     # 2. handle_trace_command dispatch
@@ -62,7 +62,7 @@ def test_cli_trace_verify_empty_and_unpopulated(isolated_tracekit_db: Path, monk
     buf.truncate(0)
     cmd_code = handle_trace_command(["verify", "--db", str(isolated_tracekit_db)])
     assert cmd_code == 0
-    assert "tamper_detected:       False" in buf.getvalue()
+    assert "Tamper Detected:       False" in buf.getvalue()
 
 
 def test_cli_trace_verify_populated_clean(isolated_tracekit_db: Path, monkeypatch: pytest.MonkeyPatch):
@@ -98,7 +98,7 @@ def test_cli_trace_verify_populated_clean(isolated_tracekit_db: Path, monkeypatc
     assert "VERIFIED_CLEAN" in output
     assert "Total Blocks Audited:" in output
     assert "2" in output
-    assert "tamper_detected:       False" in output
+    assert "Tamper Detected:       False" in output
     assert res2.block.current_block_hash in output
 
 
@@ -141,7 +141,7 @@ def test_cli_trace_verify_detects_tampering(isolated_tracekit_db: Path, monkeypa
 
     assert "TAMPER_DETECTED" in output
     assert "Tamper Detected:       \033[38;5;196mTrue" in output or "Tamper Detected:" in output
-    assert "tamper_detected:       True" in output
+    assert "Tamper Detected:       True" in output
     assert "broken at block 0" in output
 
 
@@ -377,16 +377,25 @@ def test_doctor_reports_tracekit_anchor(isolated_tracekit_db: Path, tmp_path: Pa
     assert "Chain status: INTACT (1 blocks)" in check1.details
     assert f"Anchor hash: {latest_hash}" in check1.details
 
-    # 2. With explicit .tracekit.anchor file
+    # 2. With a .tracekit.anchor that pins a real ledger block hash
     anchor_file = tmp_path / ".tracekit.anchor"
-    custom_anchor = "a" * 64
-    anchor_file.write_text(custom_anchor, encoding="utf-8")
+    anchor_file.write_text(latest_hash, encoding="utf-8")
 
     report2 = run_doctor(project_root=tmp_path)
     check2 = next((c for c in report2.checks if c.name == "TraceKit Ledger Audit"), None)
     assert check2 is not None
     assert check2.status == "OK"
-    assert f"Anchor hash: {custom_anchor}" in check2.details
+    assert f"Anchor hash: {latest_hash}" in check2.details
+
+    # 3. A bogus anchor that is not in the ledger fails closed
+    bogus_anchor = "a" * 64
+    anchor_file.write_text(bogus_anchor, encoding="utf-8")
+
+    report3 = run_doctor(project_root=tmp_path)
+    check3 = next((c for c in report3.checks if c.name == "TraceKit Ledger Audit"), None)
+    assert check3 is not None
+    assert check3.status == "FAIL"
+    assert "Anchor mismatch" in check3.details
 
 
 def test_cli_trace_verify_session_not_found_fails_closed(isolated_tracekit_db: Path, monkeypatch: pytest.MonkeyPatch):
@@ -402,7 +411,7 @@ def test_cli_trace_verify_session_not_found_fails_closed(isolated_tracekit_db: P
     assert code == 1
     out = buf.getvalue()
     assert "TAMPER_DETECTED (SESSION NOT FOUND)" in out
-    assert "tamper_detected:       True" in out
+    assert "Tamper Detected:       True" in out
 
 
 def test_cli_trace_verify_corrupted_block_data_fails_closed(isolated_tracekit_db: Path, monkeypatch: pytest.MonkeyPatch):
@@ -425,7 +434,7 @@ def test_cli_trace_verify_corrupted_block_data_fails_closed(isolated_tracekit_db
     assert code == 1
     out = buf.getvalue()
     assert "TAMPER_DETECTED" in out
-    assert "tamper_detected:       True" in out
+    assert "Tamper Detected:       True" in out
 
 
 def test_cli_trace_verify_schema_tampering_detected(isolated_tracekit_db: Path, monkeypatch: pytest.MonkeyPatch):
@@ -446,7 +455,7 @@ def test_cli_trace_verify_schema_tampering_detected(isolated_tracekit_db: Path, 
     assert code == 1
     out = buf.getvalue()
     assert "TAMPER_DETECTED (SCHEMA CORRUPTED)" in out
-    assert "tamper_detected:       True" in out
+    assert "Tamper Detected:       True" in out
 
 
 def test_doctor_detects_corrupted_block_and_schema_tampering(isolated_tracekit_db: Path, tmp_path: Path):

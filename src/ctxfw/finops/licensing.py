@@ -1,10 +1,11 @@
 # manifest_hash: a425559f56edf617a357d8abbfec0ecbb9591379a696ba28a1e9c9cf57fdfcbc
+# manifest_hash_ux_v43: 4ce67bc167260ac9647af6e541272502fc1588fa8b0e44924cd2bbf24d721fbc
 """
 src/ctxfw/finops/licensing.py — Sovereign Asymmetric License Verifier & Issuer (v4.1.0)
 manifest_hash_owasp_hardening_2026: ba986ce587710bf2028b112340c229f639fd2fbcb6be7751ac96b4dfe623ad19
 =======================================================================================
 Enforces asymmetric RSA-2048 SHA-256 (EMSA-PKCS1-v1_5) license verification for
-Team Governance ($199 USD/month Flat Squad up to 15 devs & 5 CI/CD repos) and
+Team Governance ($249 USD/month Flat Squad up to 15 devs & 5 CI/CD repos) and
 7-Day Team Trial (`TEAM_TRIAL`) without requiring external C-extension libraries
 or leaking source code/telemetry (100% Zero-Egress).
 """
@@ -23,6 +24,8 @@ import urllib.error
 import urllib.request
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from ctxfw import __version__
 
 MAX_REVOCATION_BYTES: int = 65_536
 
@@ -203,7 +206,7 @@ def fetch_revoked_license_ids(
         with safe_urlopen(
             validated_url,
             timeout=timeout_sec,
-            headers={"User-Agent": "ctxfw-license-verifier/4.1.0", "Accept": "application/json"},
+            headers={"User-Agent": f"ctxfw-license-verifier/{__version__}", "Accept": "application/json"},
             allow_loopback=False,
         ) as resp:
             status = getattr(resp, "status", 200)
@@ -234,7 +237,7 @@ def fetch_revoked_license_ids(
 def verify_license_key(
     raw_key: Optional[str] = None,
     *,
-    check_revocation: bool = True,
+    check_revocation: Optional[bool] = None,
     revocation_url: str = DEFAULT_REVOCATION_URL,
     revoked_ids_override: Optional[Set[str]] = None,
     now_utc: Optional[datetime] = None,
@@ -243,14 +246,18 @@ def verify_license_key(
     Verifies a CTXFW Team/Enterprise license key using RSA-2048 public key verification,
     UTC expiration check, and static revocation ledger lookup.
     """
+    if check_revocation is None:
+        # Zero-egress by default: the revocation list is only fetched when explicitly opted in.
+        check_revocation = os.environ.get("CTXFW_ONLINE_REVOCATION_CHECK", "").strip() == "1"
     resolved = _resolve_raw_license_key(raw_key)
     if not resolved:
         return LicenseVerificationResult(
             status=LicenseStatus.UNLICENSED,
             is_valid=False,
             message=(
-                "[CTXFW LICENSE REQUIRED] Team Governance & CI Gate (`ctxfw gate` / `ctxfw report --team-merge`) "
-                "requires an active Team Squad ($199 USD/mo flat up to 15 devs) or 7-Day Trial license key.\n"
+                "[CTXFW LICENSE REQUIRED] Team features (`ctxfw gate --github-summary` / `ctxfw report --team-merge`) "
+                "require an active Team Governance license ($249 USD/mo flat up to 15 devs) or a 7-Day Trial key. "
+                "Local `ctxfw gate` stays free.\n"
                 f"  -> Set `export CTXFW_LICENSE_KEY=<your-key>` or activate a 7-day trial at: {PRICING_URL}"
             ),
         )
@@ -343,7 +350,7 @@ def verify_license_key(
             max_repos=dto.max_repos,
             message=(
                 f"[CTXFW LICENSE EXPIRED] Your {tier_label} license ({dto.id} for '{dto.org}') expired on {dto.exp[:10]}.\n"
-                f"  -> Activate your Team Squad subscription ($199 USD/mo flat for up to 15 devs) at: {PRICING_URL}"
+                f"  -> Activate your Team Governance subscription ($249 USD/mo flat for up to 15 devs) at: {PRICING_URL}"
             ),
         )
 

@@ -171,12 +171,13 @@ def test_install_mcp_servers_proxy_fallback_output(tmp_path: Path):
     """Asserts install_mcp_servers outputs the Zero-MCP interoperability proxy instructions."""
     import io
     buf = io.StringIO()
-    code = install_mcp_servers(cwd=tmp_path, home=tmp_path, stream=buf)
+    code = install_mcp_servers(cwd=tmp_path, home=tmp_path, system="Linux", stream=buf)
     assert code == 0
     out_txt = buf.getvalue()
     assert "ZERO-MCP INTEROPERABILITY GATEWAY" in out_txt
     assert "ctxfw proxy --port 8765" in out_txt
-    assert 'export ANTHROPIC_BASE_URL="http://localhost:8765/v1"' in out_txt
+    assert 'export ANTHROPIC_BASE_URL="http://localhost:8765"' in out_txt
+    assert 'ANTHROPIC_BASE_URL="http://localhost:8765/v1"' not in out_txt
 
 
 def test_inject_sovereign_rule_idempotence(tmp_path: Path):
@@ -186,7 +187,7 @@ def test_inject_sovereign_rule_idempotence(tmp_path: Path):
     updated1, msg1 = inject_sovereign_rule(rule_file)
     assert updated1 is True
     assert rule_file.is_file()
-    assert "SOVEREIGN AGENT DIRECTIVES (CTXFW PROTOCOL)" in rule_file.read_text(encoding="utf-8")
+    assert "AGENT DIRECTIVES (CTXFW PROTOCOL)" in rule_file.read_text(encoding="utf-8")
 
     updated2, msg2 = inject_sovereign_rule(rule_file)
     assert updated2 is False

@@ -42,4 +42,4 @@ Structured index following engineering documentation separation (Quickstart / Ho
 
 ## Detailed Release Notes
 
-- [`v4.2.3`](RELEASE_NOTES_v4.2.3.md) · [`v4.2.2`](RELEASE_NOTES_v4.2.2.md) · [`v4.2.1`](RELEASE_NOTES_v4.2.1.md) · [`v4.2.0`](RELEASE_NOTES_v4.2.0.md) · [`v4.1.0`](RELEASE_NOTES_v4.1.0.md) · [`v4.0.0`](RELEASE_NOTES_v4.0.0.md) · [`v3.9.1`](RELEASE_NOTES_v3.9.1.md) · [`v3.9.0`](RELEASE_NOTES_v3.9.0.md) · [`v3.8.0`](RELEASE_NOTES_v3.8.0.md) · [`v3.7.1`](RELEASE_NOTES_v3.7.1.md) · [`v3.6.0`](RELEASE_NOTES_v3.6.0.md)
+- [`v4.3.0`](RELEASE_NOTES_v4.3.0.md) · [`v4.2.3`](RELEASE_NOTES_v4.2.3.md) · [`v4.2.2`](RELEASE_NOTES_v4.2.2.md) · [`v4.2.1`](RELEASE_NOTES_v4.2.1.md) · [`v4.2.0`](RELEASE_NOTES_v4.2.0.md) · [`v4.1.0`](RELEASE_NOTES_v4.1.0.md) · [`v4.0.0`](RELEASE_NOTES_v4.0.0.md) · [`v3.9.1`](RELEASE_NOTES_v3.9.1.md) · [`v3.9.0`](RELEASE_NOTES_v3.9.0.md) · [`v3.8.0`](RELEASE_NOTES_v3.8.0.md) · [`v3.7.1`](RELEASE_NOTES_v3.7.1.md) · [`v3.6.0`](RELEASE_NOTES_v3.6.0.md)

@@ -1,4 +1,5 @@
 # manifest_hash: 11b623b097312b17d33c0ba6b7984b5a1954a133506e93dd813af794b22c0f0f
+# manifest_hash_ux_v43: 4ce67bc167260ac9647af6e541272502fc1588fa8b0e44924cd2bbf24d721fbc
 # manifest_hash_v41: c4a9e57cc11c29f1ab117e278bf71ddbcec97bf885c4973034a230b49821bc24
 # manifest_hash_wave1c: 00743e30ed7cee52140a1538a8622aeccb12a6c524adc80d875ab067bd39f762
 # manifest_hash_hardening_c1: aad104b6b66067be4bcce9ec6297c4de2822cf1d3c38a76e79e04cf147f62dd9
@@ -254,6 +255,24 @@ class D3SymbolExtractor(ast.NodeVisitor):
         return res
 
 
+_FENCE_LANGUAGES: Dict[str, str] = {
+    ".py": "python",
+    ".pyi": "python",
+    ".ts": "typescript",
+    ".tsx": "typescript",
+    ".js": "javascript",
+    ".jsx": "javascript",
+    ".mjs": "javascript",
+    ".go": "go",
+    ".java": "java",
+}
+
+
+def _fence_language(rel_path: str) -> str:
+    """Markdown code-fence language inferred from the file extension (empty string if unknown)."""
+    return _FENCE_LANGUAGES.get(Path(rel_path).suffix.lower(), "")
+
+
 class TopologicalContextBundleDTO(BaseModel):
     """Immutable optimized topological context bundle contract."""
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -282,7 +301,7 @@ class TopologicalContextBundleDTO(BaseModel):
         for rel_path, res in self.entries.items():
             depth_tag = res.depth.value.upper()
             sections.append(f"### File: {rel_path} [{depth_tag}]")
-            sections.append(f"```python\n{res.pruned_code}\n```")
+            sections.append(f"```{_fence_language(rel_path)}\n{res.pruned_code}\n```")
             sections.append("")
         if self.ambient_manifest:
             sections.append(self.ambient_manifest)

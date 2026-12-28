@@ -1,3 +1,4 @@
+# manifest_hash_ux_v43: 4ce67bc167260ac9647af6e541272502fc1588fa8b0e44924cd2bbf24d721fbc
 """
 src/ctxfw/core/pruner.py — AST Slicing and Method Body Stripper (v3.4.0)
 manifest_hash_wave1c: 00743e30ed7cee52140a1538a8622aeccb12a6c524adc80d875ab067bd39f762
@@ -17,7 +18,7 @@ from ctxfw.core.contracts import (
 
 
 class _MethodBodyStripper(ast.NodeTransformer):
-    """Visitor AST que preserva firmas/tipos, stubs tipados (...) y sentencias raise."""
+    """AST visitor that preserves signatures/types, typed stubs (...), and sanitized raise statements."""
     def __init__(
         self,
         strip_docs: bool = False,
@@ -117,7 +118,7 @@ class _MethodBodyStripper(ast.NodeTransformer):
 
 
 class DeterministicContextPruner:
-    """Motor de slicing determinista basado en Python AST."""
+    """Deterministic slicing engine based on the Python AST."""
     RULES_VERSION = "v2.0.0"
     _invalidation_epoch: int = 0
     _last_invalidation_reason: str = ""
@@ -158,7 +159,7 @@ class DeterministicContextPruner:
         try:
             tree = ast.parse(request.source_code)
         except SyntaxError as e:
-            raise ValueError(f"Error de sintaxis en el código: {e}") from e
+            raise ValueError(f"Syntax error in source code: {e}") from e
 
         stripper = _MethodBodyStripper(
             strip_docs=request.strip_docs,

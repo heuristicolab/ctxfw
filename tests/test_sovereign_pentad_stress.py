@@ -812,11 +812,18 @@ def test_m5_pentad_stdio_stream_purity_and_tracekit_chain_verification(
         "- The engine shall never emit unvalidated floats.\n"
         "- The engine shall never bypass WAL locks.\n"
         "- The engine shall never leak stdout telemetry.\n"
+        "- Variable `max_workers`: integer bounded >= 1 and <= 64.\n"
+        "- Variable `queue_depth`: integer bounded >= 1 and <= 4096.\n"
+        "- Variable `retry_limit`: integer bounded >= 0 and <= 5.\n"
+        "- Variable `timeout_ms`: integer bounded >= 10 and <= 5000.\n"
+        "- Variable `buffer_bytes`: integer bounded >= 1024 and <= 1048576.\n"
         "Explicit Bounds: 5\n"
         "Total Variables: 5\n"
-        "Deterministic state machine (FSM) transition map.\n"
-        "Formal error taxonomy and quarantine sink.\n"
-        "Cryptographic attestation and formal proof of correctness.\n"
+        "Deterministic state machine (FSM) transition map: delta(IDLE, START) -> RUNNING.\n"
+        "Formal error taxonomy and quarantine sink:\n"
+        "- Class 1 (Transient Fault): retry with bounded backoff.\n"
+        "- Class 4 (Security Violation): quarantine the call and halt.\n"
+        "Cryptographic attestation and formal proof of correctness seal the manifest.\n"
     )
 
     clean_diff = (

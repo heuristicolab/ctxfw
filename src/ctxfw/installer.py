@@ -2,7 +2,7 @@
 """
 src/ctxfw/installer.py — Zero-Touch Industrialization & Diagnostics Engine
 Axiom Manifest Hash: f1e4295bef2f28f87c0364875bba0ea956fa38bdb1bcf0fb0671f4b4242d1a6e
-manifest_hash_v41_dante: 4a446cfc7aa488cc2b193750e694b95f5b66d694387ecd5b66d2090c0303f6be
+manifest_hash_ux_v43: 4ce67bc167260ac9647af6e541272502fc1588fa8b0e44924cd2bbf24d721fbc
 manifest_hash_wave1a: 4b3c6d65f2aeffd4fcfd8ecf166c4983ef94b046d3c9b7fd5e391811d32a5d82
 manifest_hash_wave1b: ebbcd0d607fa09a71dda690ea76104d762b3f279cde258f64917421d39a249f4
 manifest_hash_hardening_c1: aad104b6b66067be4bcce9ec6297c4de2822cf1d3c38a76e79e04cf147f62dd9
@@ -26,6 +26,9 @@ from typing import Any, Dict, List, Optional, Tuple
 from pydantic import BaseModel, Field
 
 from ctxfw import __version__
+import io
+
+from ctxfw.cli.output import gate_stream, hr, render_logo, safe_write, section_header, supports_color
 from ctxfw.sieve.engine import evaluate_specification
 
 VERSION: str = __version__
@@ -43,64 +46,13 @@ CLR_AMBER = "\033[38;5;214m"     # Warning Amber
 CLR_GRAPHITE = "\033[38;5;240m"  # Muted Graphite
 CLR_WHITE_BOLD = "\033[1;37m"    # Pure White Bold
 
-BANNER = rf"""
-  ██████╗████████╗██╗  ██╗███████╗██╗    ██╗
- ██╔════╝╚══██╔══╝╚██╗██╔╝██╔════╝██║    ██║
- ██║        ██║    ╚███╔╝ █████╗  ██║ █╗ ██║
- ██║        ██║    ██╔██╗ ██╔══╝  ██║███╗██║
- ╚██████╗   ██║   ██╔╝ ██╗██║     ╚███╔███╔╝
-  ╚═════╝   ╚═╝   ╚═╝  ╚═╝╚═╝      ╚══╝╚══╝  v{__version__}
- ░░░ HEURISTICO LAB // LOCAL CONTEXT FIREWALL & AST PRUNER ░░░
-"""
+BANNER = render_logo(__version__, io.StringIO())
 
 
 def print_defense_banner(stream=None) -> None:
-    """Renders the CLI header banner with UTF-8 encoding safeguard."""
+    """Prints the CTXFW logo (gradient on an interactive TTY, plain text when piped, ASCII on legacy consoles)."""
     out = stream if stream is not None else sys.stdout
-    is_tty = getattr(out, "isatty", lambda: False)()
-
-    # When connected to an interactive terminal (Windows Terminal, PowerShell), ensure UTF-8
-    if is_tty and hasattr(out, "reconfigure"):
-        try:
-            out.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
-
-    out_encoding = getattr(out, "encoding", "utf-8") or "utf-8"
-    can_encode_unicode = True
-    try:
-        BANNER.encode(out_encoding)
-    except Exception:
-        can_encode_unicode = False
-
-    if can_encode_unicode:
-        try:
-            out.write(f"{CLR_CYAN}{BANNER}{CLR_RESET}\n")
-            out.flush()
-            return
-        except Exception:
-            pass
-
-    # Fallback clean ASCII banner for restricted charmaps (e.g. cp1252 pipes)
-    fallback = (
-        f"{CLR_CYAN}\n"
-        "   ____ _______  ______ _       __\n"
-        "  / __ /_  __/ |/ / __/ | /| / /\n"
-        f" / /_/ // /  |   / _/ | |/ |/ /  v{__version__}\n"
-        " \\____//_/  /_/|_/_/   |__/|__/\n"
-        " *** HEURISTICO LAB // LOCAL CONTEXT FIREWALL & AST PRUNER ***\n\n"
-        f"{CLR_RESET}"
-    )
-    try:
-        out.write(fallback)
-        out.flush()
-    except Exception:
-        try:
-            if hasattr(out, "buffer"):
-                out.buffer.write(fallback.encode("ascii", errors="replace"))
-                out.buffer.flush()
-        except Exception:
-            pass
+    safe_write(render_logo(__version__, out), out)
 
 
 # -----------------------------------------------------------------------------
@@ -145,33 +97,36 @@ Deterministic SHA-256 attestation seal guarantees manifest immutability.
 - System shall never execute unvalidated architectural proposals.
 """
 
-SOVEREIGN_DIRECTIVE_RULE = """
-# SOVEREIGN AGENT DIRECTIVES (CTXFW PROTOCOL)
-## INVIOLABLE AXIOMATIC GATEWAY
-Queda estrictamente prohibido generar o modificar codigo backend, esquemas o arquitecturas
-sin validar formalmente los requerimientos previos mediante 'ctxfw.evaluate_spec_axioms':
-1. Minimo 5 invariantes negativas no negociables ('never' o 'shall never').
-2. Cotas explicitas en todas las variables de dominio.
-3. FSM determinista con transiciones delta(S, E) y estados terminales.
-4. Taxonomia formal de errores en 4 clases.
-5. Proceder a sintesis UNICAMENTE con estatus VERIFIED (ACI >= 0.9000).
+AGENT_DIRECTIVE_RULE = """
+# AGENT DIRECTIVES (CTXFW PROTOCOL)
+## SPEC-FIRST GATE
+Do not generate or modify backend code, schemas, or architecture before the requirements
+pass the ctxfw `evaluate_spec_axioms` MCP tool:
+1. At least 5 explicit negative invariants ('never' or 'shall never').
+2. Explicit bounds on every domain variable.
+3. A deterministic FSM with transitions delta(S, E) and terminal states.
+4. A formal error taxonomy with 4 classes.
+5. Proceed to implementation ONLY with status VERIFIED (ACI >= 0.9000).
 """
 
+# Backward-compatible alias (legacy name).
+SOVEREIGN_DIRECTIVE_RULE = AGENT_DIRECTIVE_RULE
+
 PRE_COMMIT_HOOK_SCRIPT = r"""#!/bin/sh
-# CTXFW Axiomatic Pre-Commit Hook (Sovereign Gatekeeper)
+# CTXFW Axiomatic Pre-Commit Hook
 # Manifest Hash: 575d12d75bcb427be48c3d62c643a4fb4a0260768cb49197c5d09133058581ed
 
-echo "[ctxfw] Running axiomatic specification gatekeeper..."
+echo "[ctxfw] Running specification gate..."
 
-# Multiplatform executable resolution
-if command -v python >/dev/null 2>&1; then
-    CMD="python -m ctxfw.cli"
-elif command -v ctxfw >/dev/null 2>&1; then
-    CMD="ctxfw"
-elif command -v py >/dev/null 2>&1; then
-    CMD="py -m ctxfw.cli"
+# Resolve the ctxfw executable (prefer the installed CLI)
+if command -v ctxfw >/dev/null 2>&1; then
+    set -- ctxfw
 elif command -v python3 >/dev/null 2>&1; then
-    CMD="python3 -m ctxfw.cli"
+    set -- python3 -m ctxfw.cli
+elif command -v python >/dev/null 2>&1; then
+    set -- python -m ctxfw.cli
+elif command -v py >/dev/null 2>&1; then
+    set -- py -m ctxfw.cli
 else
     echo "[ctxfw] [ERROR] Neither 'ctxfw' nor 'python' was found in PATH."
     exit 1
@@ -191,17 +146,24 @@ if [ -z "$STAGED_SPECS" ]; then
 fi
 
 FAIL=0
+OLD_IFS=$IFS
+IFS='
+'
 for spec in $STAGED_SPECS; do
+    IFS=$OLD_IFS
     if [ -f "$spec" ]; then
         echo "[ctxfw] Verifying: $spec"
-        $CMD spec verify "$spec"
+        "$@" spec verify "$spec"
         EXIT_CODE=$?
         if [ $EXIT_CODE -ne 0 ]; then
             echo "[ctxfw] [BLOCKED] Specification '$spec' is QUARANTINED. Commit rejected."
             FAIL=1
         fi
     fi
+    IFS='
+'
 done
+IFS=$OLD_IFS
 
 exit $FAIL
 """
@@ -399,6 +361,8 @@ CANONICAL_CLAUDE_ALLOWED_TOOLS: List[str] = [
     "mcp__ctxfw__prune_file",
     "mcp__ctxfw__resolve_context_bundle",
     "mcp__ctxfw__evaluate_spec_axioms",
+    "mcp__ctxfw__evaluate_patch",
+    "mcp__ctxfw__query_audit_ledger",
 ]
 
 
@@ -694,7 +658,7 @@ def install_claude_surfaces(
     Zero-Touch Onboarding specifically for Claude Code CLI and Claude Desktop.
     Guarantees isolation: does NOT touch Cursor, Windsurf, or external IDEs.
     """
-    out = stream if stream is not None else sys.stdout
+    out = gate_stream(stream)
     if hasattr(out, "reconfigure"):
         try:
             out.reconfigure(encoding="utf-8", errors="replace")
@@ -729,7 +693,7 @@ def install_claude_surfaces(
     else:
         out.write(f"  {CLR_CRIMSON}[!] Claude Desktop: Error - {msg_dt}{CLR_RESET}\n")
 
-    out.write(f"\n{CLR_EMERALD}✔ Claude surfaces installation complete.{CLR_RESET}\n")
+    out.write(f"\n{CLR_EMERALD}[OK] Claude surfaces installation complete.{CLR_RESET}\n")
     try:
         out.write(f"  {CLR_WHITE_BOLD}Launch 'claude' in any repository; AST firewall active with zero interactive prompts.{CLR_RESET}\n\n")
     except UnicodeEncodeError:
@@ -740,25 +704,44 @@ def install_claude_surfaces(
     return 0
 
 
+def _proxy_env_lines(system: Optional[str] = None) -> Tuple[str, str]:
+    """Returns OS-native (anthropic, openai) environment export lines for the local proxy."""
+    is_windows = (system or platform.system()).lower() == "windows"
+    if is_windows:
+        return (
+            '$env:ANTHROPIC_BASE_URL = "http://localhost:8765"',
+            '$env:OPENAI_BASE_URL = "http://localhost:8765/v1"',
+        )
+    return (
+        'export ANTHROPIC_BASE_URL="http://localhost:8765"',
+        'export OPENAI_BASE_URL="http://localhost:8765/v1"',
+    )
+
+
 def install_mcp_servers(
     cwd: Optional[Path] = None,
     home: Optional[Path] = None,
     system: Optional[str] = None,
     appdata: Optional[str] = None,
     stream=None,
+    detect_only: bool = False,
+    dry_run: bool = False,
 ) -> int:
     """
     Automated Multi-Surface MCP Installation & Zero-MCP Fallback Engine.
-    Detects and configures:
+    Configures:
     1. Claude Desktop (Cross-platform native path)
     2. Claude Code CLI (~/.claude.json)
     3. Cursor (.cursor/mcp.json workspace + global fallback)
     4. Windsurf (~/.codeium/windsurf/mcp_config.json)
 
+    - detect_only=True configures ONLY IDEs that are actually present on the machine.
+    - dry_run=True prints the files that would change and writes nothing.
+
     Provides clear diagnostic output including Zero-MCP proxy activation:
-    ctxfw proxy --port 8765 -> export ANTHROPIC_BASE_URL="http://localhost:8765/v1"
+    ctxfw proxy --port 8765 -> ANTHROPIC_BASE_URL=http://localhost:8765
     """
-    out = stream if stream is not None else sys.stdout
+    out = gate_stream(stream)
     if hasattr(out, "reconfigure"):
         try:
             out.reconfigure(encoding="utf-8", errors="replace")
@@ -768,9 +751,22 @@ def install_mcp_servers(
     print_defense_banner(stream=out)
 
     out.write(f"\n{CLR_CYAN}=== CTXFW MULTI-SURFACE MCP INSTALLER (v{__version__}) ==={CLR_RESET}\n")
-    out.write(f"{CLR_GRAPHITE}Executing automated discovery and zero-touch injection...{CLR_RESET}\n\n")
+    mode_note = "dry-run (no files will be written)" if dry_run else "automated discovery and zero-touch injection"
+    out.write(f"{CLR_GRAPHITE}Mode: {mode_note}...{CLR_RESET}\n\n")
 
     surfaces = resolve_mcp_surfaces(cwd=cwd, home=home, system=system, appdata=appdata)
+
+    detected_names: set = set()
+    if detect_only:
+        ide_to_surface = {
+            "Claude Desktop": "Claude Desktop",
+            "Claude Code": "Claude Code CLI",
+            "Cursor": "Cursor",
+            "Windsurf": "Windsurf",
+        }
+        for res in detect_installed_ides(base_home=home):
+            if res.detected and res.ide_name in ide_to_surface:
+                detected_names.add(ide_to_surface[res.ide_name])
 
     linked_count = 0
     configured_surfaces: List[Tuple[str, Path]] = []
@@ -779,28 +775,45 @@ def install_mcp_servers(
         should_configure = True
         if surface_name == "Windsurf":
             should_configure = config_path.is_file() or config_path.parent.exists() or config_path.parent.parent.exists()
+        if detect_only:
+            should_configure = (
+                surface_name in detected_names
+                or config_path.is_file()
+                or (surface_name == "Cursor" and config_path.parent.is_dir())
+            )
 
-        if should_configure:
-            res = inject_agent_mcp_config(surface_name, config_path, stream=out)
-            if res:
-                linked_count += 1
+        if not should_configure:
+            if detect_only:
+                out.write(f"  {CLR_GRAPHITE}[-] {surface_name}: not detected, skipped.{CLR_RESET}\n")
+            continue
+
+        if dry_run:
+            out.write(f"  {CLR_AMBER}[dry-run] {surface_name}: would update {config_path}{CLR_RESET}\n")
             configured_surfaces.append((surface_name, config_path))
+            continue
 
-    out.write(f"\n{CLR_EMERALD}✔ Multi-surface scan complete.{CLR_RESET}\n")
+        res = inject_agent_mcp_config(surface_name, config_path, stream=out)
+        if res:
+            linked_count += 1
+        configured_surfaces.append((surface_name, config_path))
+
+    out.write(f"\n{CLR_EMERALD}[OK] Multi-surface scan complete.{CLR_RESET}\n")
     try:
         out.write(f"  {CLR_EMERALD}✔ Zero-config integration complete. Restart your agent to activate.{CLR_RESET}\n\n")
     except UnicodeEncodeError:
         out.write(f"  {CLR_EMERALD}[OK] Zero-config integration complete. Restart your agent to activate.{CLR_RESET}\n\n")
 
     # Print Zero-MCP Proxy Guidance Fallback
+    anthropic_line, openai_line = _proxy_env_lines(system)
     out.write(f"{CLR_CYAN}======================================================================{CLR_RESET}\n")
     out.write(f"{CLR_WHITE_BOLD}ZERO-MCP INTEROPERABILITY GATEWAY (Aider, OpenCode, Continue, CLI){CLR_RESET}\n")
     out.write(f"{CLR_CYAN}======================================================================{CLR_RESET}\n")
-    out.write(f"For developer tools without native Model Context Protocol support:\n")
-    out.write(f"  1. Start the zero-egress local proxy server:\n")
+    out.write("For developer tools without native Model Context Protocol support:\n")
+    out.write("  1. Start the zero-egress local proxy server (requires: pip install \"ctxfw[proxy]\"):\n")
     out.write(f"     {CLR_EMERALD}$ ctxfw proxy --port 8765{CLR_RESET}\n\n")
-    out.write(f"  2. Export the Anthropic API endpoint in your terminal or tool environment:\n")
-    out.write(f"     {CLR_EMERALD}$ export ANTHROPIC_BASE_URL=\"http://localhost:8765/v1\"{CLR_RESET}\n")
+    out.write("  2. Point your tool at the proxy in your terminal or tool environment:\n")
+    out.write(f"     {CLR_EMERALD}{anthropic_line}{CLR_RESET}\n")
+    out.write(f"     {CLR_EMERALD}{openai_line}{CLR_RESET}\n")
     out.write(f"{CLR_CYAN}======================================================================{CLR_RESET}\n")
 
     if hasattr(out, "flush"):
@@ -813,26 +826,43 @@ run_init_mcp_agents = install_mcp_servers
 
 
 
+def _backup_file(path: Path) -> Optional[Path]:
+    """Creates a timestamped .bak sibling of an existing file (never overwrites an older backup)."""
+    if not path.is_file():
+        return None
+    from datetime import datetime
+
+    stamp = datetime.now().strftime("%Y%m%d%H%M%S%f")
+    bak = path.with_name(f"{path.name}.bak.{stamp}")
+    try:
+        shutil.copy2(str(path), str(bak))
+        return bak
+    except Exception:
+        return None
+
+
 def inject_sovereign_rule(rule_path: Path) -> Tuple[bool, str]:
-    """Idempotently writes the sovereign axiomatic directive into the target rules file."""
-    marker = "SOVEREIGN AGENT DIRECTIVES (CTXFW PROTOCOL)"
+    """Idempotently writes the agent directive into the target rules file (backs up before mutating)."""
+    marker = "AGENT DIRECTIVES (CTXFW PROTOCOL)"
     existing_content = ""
     if rule_path.is_file():
         existing_content = rule_path.read_text(encoding="utf-8")
         if marker in existing_content:
             return False, f"Directive already present in {rule_path}."
+        _backup_file(rule_path)
 
     rule_path.parent.mkdir(parents=True, exist_ok=True)
     delimiter = "\n\n" if existing_content.strip() else ""
-    updated_content = existing_content + delimiter + SOVEREIGN_DIRECTIVE_RULE.strip() + "\n"
+    updated_content = existing_content + delimiter + AGENT_DIRECTIVE_RULE.strip() + "\n"
     rule_path.write_text(updated_content, encoding="utf-8")
-    return True, f"Injected sovereign directive into {rule_path}."
+    return True, f"Injected agent directive into {rule_path}."
 
 
-def run_global_init(base_home: Optional[Path] = None) -> Dict[str, Any]:
+def run_global_init(base_home: Optional[Path] = None, force_all: bool = True) -> Dict[str, Any]:
     """
-    Executes zero-touch global onboarding across all detected IDEs:
-    Antigravity, Cursor, and Claude Desktop.
+    Executes zero-touch global onboarding across IDEs: Antigravity, Cursor, Claude Desktop,
+    Claude Code and Windsurf. With force_all=False, only IDEs whose directories already
+    exist are touched (no stray ~/.gemini or similar is created).
     """
     all_paths = resolve_ide_paths(base_home)
     actions_taken: List[str] = []
@@ -842,17 +872,20 @@ def run_global_init(base_home: Optional[Path] = None) -> Dict[str, Any]:
     for ide_name, spec in all_paths.items():
         configs = spec.get("configs", [])
         rules = spec.get("rules", [])
+        force_ide = force_all and ide_name == "Antigravity"
 
         for cfg_path in configs:
-            # If IDE signature or parent exists, or for primary config
-            if cfg_path.parent.exists() or ide_name == "Antigravity":
-                updated, msg = safe_merge_mcp_config(cfg_path)
+            if cfg_path.parent.exists() or force_ide:
+                if ide_name == "Claude Code":
+                    updated, msg = safe_merge_claude_code_config(cfg_path)
+                else:
+                    updated, msg = safe_merge_mcp_config(cfg_path)
                 actions_taken.append(f"[{ide_name}] {msg}")
                 if updated:
                     configs_updated.append(str(cfg_path))
 
         for rule_path in rules:
-            if rule_path.parent.exists() or ide_name == "Antigravity":
+            if rule_path.parent.exists() or force_ide:
                 updated, msg = inject_sovereign_rule(rule_path)
                 actions_taken.append(f"[{ide_name}] {msg}")
                 if updated:
@@ -882,7 +915,7 @@ def init_repository_perimeter(repo_dir: Path) -> Dict[str, Any]:
 
     # 1. SPEC.axioms.md template
     if not spec_path.exists():
-        spec_path.write_text(CANONICAL_SPEC_TEMPLATE, encoding="utf-8")
+        spec_path.write_text(CANONICAL_SPEC_TEMPLATE, encoding="utf-8", newline="\n")
         created_spec = True
         messages.append(f"Created canonical specification template: {spec_path}")
     else:
@@ -894,7 +927,14 @@ def init_repository_perimeter(repo_dir: Path) -> Dict[str, Any]:
         hooks_dir.mkdir(parents=True, exist_ok=True)
         hook_path = hooks_dir / "pre-commit"
 
-        hook_path.write_text(PRE_COMMIT_HOOK_SCRIPT, encoding="utf-8")
+        if hook_path.is_file():
+            existing_hook = hook_path.read_text(encoding="utf-8", errors="ignore")
+            if "CTXFW Axiomatic Pre-Commit Hook" not in existing_hook:
+                bak = _backup_file(hook_path)
+                if bak is not None:
+                    messages.append(f"Existing pre-commit hook backed up to: {bak}")
+
+        hook_path.write_text(PRE_COMMIT_HOOK_SCRIPT, encoding="utf-8", newline="\n")
         # Ensure executable permissions on POSIX
         try:
             current_mode = hook_path.stat().st_mode
@@ -903,7 +943,7 @@ def init_repository_perimeter(repo_dir: Path) -> Dict[str, Any]:
             pass
 
         created_hook = True
-        messages.append(f"Installed sovereign pre-commit gatekeeper hook: {hook_path}")
+        messages.append(f"Installed pre-commit specification gate: {hook_path}")
     else:
         messages.append(f"Warning: .git directory not found in {repo}. Pre-commit hook skipped.")
 
@@ -1136,9 +1176,13 @@ def run_doctor(project_root: Optional[Path] = None) -> DoctorReport:
         checks.append(
             DoctorCheckResult(
                 name="Polyglot Tree-Sitter Grammars",
-                status="OK" if loaded_langs else "WARN",
-                details=f"Initialized {len(loaded_langs)} language parsers ({', '.join(loaded_langs)}).",
-                remediation="Install language grammar packages: tree-sitter-typescript, tree-sitter-go, tree-sitter-java." if not loaded_langs else None,
+                status="OK",
+                details=(
+                    f"Initialized {len(loaded_langs)} optional language parsers ({', '.join(loaded_langs)})."
+                    if loaded_langs
+                    else 'Python AST active (optional TS/Go/Java parsers: pip install "ctxfw[polyglot]").'
+                ),
+                remediation=None,
             )
         )
     except Exception as e:
@@ -1178,14 +1222,29 @@ def run_doctor(project_root: Optional[Path] = None) -> DoctorReport:
                 except Exception:
                     pass
 
+        anchor_from_file = anchor_hash != "NONE"
+        anchor_fail_remediation = (
+            "Restore tracekit.db from backup, or delete .tracekit.anchor after investigating to re-anchor deliberately."
+        )
+
         if not tracekit_db.is_file():
-            checks.append(
-                DoctorCheckResult(
-                    name="TraceKit Ledger Audit",
-                    status="OK",
-                    details=f"Chain status: INTACT (0 blocks). Anchor hash: {anchor_hash}.",
+            if anchor_from_file:
+                checks.append(
+                    DoctorCheckResult(
+                        name="TraceKit Ledger Audit",
+                        status="FAIL",
+                        details="Anchor mismatch: .tracekit.anchor exists but tracekit.db is missing or empty.",
+                        remediation=anchor_fail_remediation,
+                    )
                 )
-            )
+            else:
+                checks.append(
+                    DoctorCheckResult(
+                        name="TraceKit Ledger Audit",
+                        status="OK",
+                        details=f"Chain status: INTACT (0 blocks). Anchor hash: {anchor_hash}.",
+                    )
+                )
         else:
             conn = None
             try:
@@ -1198,13 +1257,23 @@ def run_doctor(project_root: Optional[Path] = None) -> DoctorReport:
                 cursor = conn.cursor()
                 tables = {r[0] for r in cursor.execute("SELECT name FROM sqlite_master WHERE type='table'")}
                 if not tables:
-                    checks.append(
-                        DoctorCheckResult(
-                            name="TraceKit Ledger Audit",
-                            status="OK",
-                            details=f"Chain status: INTACT (0 blocks). Anchor hash: {anchor_hash}.",
+                    if anchor_from_file:
+                        checks.append(
+                            DoctorCheckResult(
+                                name="TraceKit Ledger Audit",
+                                status="FAIL",
+                                details="Anchor mismatch: .tracekit.anchor exists but tracekit.db is missing or empty.",
+                                remediation=anchor_fail_remediation,
+                            )
                         )
-                    )
+                    else:
+                        checks.append(
+                            DoctorCheckResult(
+                                name="TraceKit Ledger Audit",
+                                status="OK",
+                                details=f"Chain status: INTACT (0 blocks). Anchor hash: {anchor_hash}.",
+                            )
+                        )
                 elif "tracekit_sessions" not in tables or "tracekit_audit_blocks" not in tables:
                     checks.append(
                         DoctorCheckResult(
@@ -1278,13 +1347,30 @@ def run_doctor(project_root: Optional[Path] = None) -> DoctorReport:
                             )
                         )
                     else:
-                        checks.append(
-                            DoctorCheckResult(
-                                name="TraceKit Ledger Audit",
-                                status="OK",
-                                details=f"Chain status: INTACT ({total_blocks} blocks). Anchor hash: {anchor_hash}.",
+                        known_hashes = {
+                            row[0]
+                            for row in cursor.execute("SELECT current_block_hash FROM tracekit_audit_blocks")
+                        }
+                        if anchor_from_file and anchor_hash not in known_hashes:
+                            checks.append(
+                                DoctorCheckResult(
+                                    name="TraceKit Ledger Audit",
+                                    status="FAIL",
+                                    details=(
+                                        "Anchor mismatch: .tracekit.anchor value was not found in the ledger "
+                                        f"({total_blocks} blocks audited)."
+                                    ),
+                                    remediation=anchor_fail_remediation,
+                                )
                             )
-                        )
+                        else:
+                            checks.append(
+                                DoctorCheckResult(
+                                    name="TraceKit Ledger Audit",
+                                    status="OK",
+                                    details=f"Chain status: INTACT ({total_blocks} blocks). Anchor hash: {anchor_hash}.",
+                                )
+                            )
             finally:
                 if conn is not None:
                     try:
@@ -1301,7 +1387,7 @@ def run_doctor(project_root: Optional[Path] = None) -> DoctorReport:
             )
         )
 
-    # Check 6b: Sovereign Pentad WAL Ledgers (SARA, TokenCast, Rules, SWE-Gate)
+    # Check 6b: Local audit WAL ledgers (SARA, TokenCast, Rules, SWE-Gate) - read-only
     try:
         import sqlite3
         from ctxfw.storage.cache import get_canonical_cache_path
@@ -1342,37 +1428,15 @@ def run_doctor(project_root: Optional[Path] = None) -> DoctorReport:
         pasac_decisions = _safe_count(pasac_db, "pep_enforcement_decisions")
         pasac_quarantines = _safe_count(pasac_db, "assurance_breach_quarantine")
 
-        if tokencast_turns == 0 and finops_rows > 0:
-            try:
-                from ctxfw.budget.contracts import SessionTokenBudgetDTO
-                from ctxfw.budget.store import TokenCastStore
-
-                tc_store = TokenCastStore(tokencast_db)
-                sync_sid = "SES-tc-canonical-finops"
-                if tc_store.get_session_budget(sync_sid) is None:
-                    tc_store.create_session_budget(
-                        SessionTokenBudgetDTO(
-                            session_id=sync_sid,
-                            soft_limit_tokens=200000,
-                            hard_limit_tokens=500000,
-                            max_turns=1000,
-                        )
-                    )
-                tc_store.record_turn_telemetry(sync_sid, 0, min(200000, finops_rows * 250), 0)
-                tc_store.close()
-                tokencast_turns = _safe_count(tokencast_db, "tokencast_turn_telemetry")
-            except Exception:
-                pass
-
         checks.append(
             DoctorCheckResult(
-                name="Sovereign Pentad WAL Ledgers",
+                name="Local Audit WAL Ledgers",
                 status="OK",
                 details=(
-                    f"SARA scans: {sara_scans} | TokenCast turns: {tokencast_turns} "
-                    f"(FinOps rows: {finops_rows}) | Rules: {rules_logs} | SWE-Gate: {swegate_evals} "
-                    f"| MCPGuard pins: {mcg_pins} (quarantined: {mcg_quarantines}) "
-                    f"| PASAC PEP: {pasac_decisions} (quarantined: {pasac_quarantines})."
+                    f"prompt scans: {sara_scans} | token turns: {tokencast_turns} "
+                    f"(FinOps rows: {finops_rows}) | rule checks: {rules_logs} | diff gates: {swegate_evals} "
+                    f"| MCP tool pins: {mcg_pins} (quarantined: {mcg_quarantines}) "
+                    f"| policy decisions: {pasac_decisions} (quarantined: {pasac_quarantines})."
                 ),
             )
         )
@@ -1597,13 +1661,25 @@ def run_doctor(project_root: Optional[Path] = None) -> DoctorReport:
     return DoctorReport(all_passed=all_passed, checks=checks)
 
 
-def render_doctor_report(report: DoctorReport, out=None) -> int:
-    """Renders the health diagnostic summary to terminal stream."""
-    stream = out if out is not None else sys.stdout
+def render_doctor_report(report: DoctorReport, out=None, as_json: bool = False) -> int:
+    """Renders the read-only health diagnostic to a stream (plain text off-TTY; JSON on request)."""
+    raw_stream = out if out is not None else sys.stdout
+    if as_json:
+        payload = {
+            "version": __version__,
+            "all_passed": report.all_passed,
+            "verdict": "HEALTHY" if report.all_passed else "QUARANTINED",
+            "checks": [c.model_dump() for c in report.checks],
+        }
+        raw_stream.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+        flush = getattr(raw_stream, "flush", None)
+        if callable(flush):
+            flush()
+        return 0 if report.all_passed else 1
+
+    stream = gate_stream(raw_stream)
     print_defense_banner(stream)
-    stream.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
-    stream.write(f"  {CLR_CYAN}CTXFW DOCTOR // HIGH-ASSURANCE HEALTH & ISOLATION DIAGNOSTIC{CLR_RESET}\n")
-    stream.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
+    stream.write(section_header("CTXFW DOCTOR", "HEALTH & ISOLATION DIAGNOSTIC (read-only)", 72, raw_stream))
 
     for check in report.checks:
         if check.status == "OK":
@@ -1619,16 +1695,12 @@ def render_doctor_report(report: DoctorReport, out=None) -> int:
         if check.remediation and check.status != "OK":
             stream.write(f"         {CLR_AMBER}Remediation: {check.remediation}{CLR_RESET}\n")
 
-    stream.write(f"{CLR_GRAPHITE}" + "-" * 72 + f"{CLR_RESET}\n")
+    stream.write(hr(72, raw_stream) + "\n")
     if report.all_passed:
         stream.write(f"{CLR_WHITE_BOLD}Overall Verdict:{CLR_RESET}            {CLR_EMERALD}[HEALTHY] [ATTESTED]{CLR_RESET} Perimeter defense operational.\n")
-        stream.write("========================================================================\n")
-        stream.write("CTXFW // 72.4% AST Bloat Eliminated. Zero Telemetry Egress.\n")
-        stream.write("Export FinOps ROI: 'ctxfw report --share' | CI Merge Gate: 'ctxfw gate'\n")
-        stream.write("Team Squad ($199/mo flat up to 15 devs): https://ctxfw.heuristicolab.com/pricing/\n")
-        stream.write("========================================================================\n")
+        stream.write(hr(72, raw_stream) + "\n")
         return 0
     else:
         stream.write(f"{CLR_WHITE_BOLD}Overall Verdict:{CLR_RESET}            {CLR_CRIMSON}[QUARANTINED]{CLR_RESET} One or more critical security checks failed.\n")
-        stream.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
+        stream.write(hr(72, raw_stream) + "\n")
         return 1

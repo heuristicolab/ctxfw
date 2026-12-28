@@ -99,7 +99,8 @@ def test_invariant_2_load_config_fallback_on_missing_file(tmp_path: Path):
     assert isinstance(cfg, AppConfigDTO)
     assert cfg.engine.mode == EngineMode.DISTANCE
     assert cfg.engine.max_distance == 1
-    assert cfg.finops.roast_level == RoastLevel.CYNICAL
+    assert cfg.finops.roast is False
+    assert cfg.finops.roast_level == RoastLevel.OFF
 
 
 def test_invariant_2_load_config_fallback_on_corrupt_json(tmp_path: Path, capsys):

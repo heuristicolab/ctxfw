@@ -1,7 +1,8 @@
 # manifest_hash: 95a55fc5d3734a7591746e268f1a34b487f95a2d2fc15f646305bf738b1bffa3
 """
-ctxfw — Sovereign Context Firewall & Token Optimization Engine (v4.2.3)
+ctxfw — Sovereign Context Firewall & Token Optimization Engine (v4.3.0)
 Axiom Manifest Hash: 95a55fc5d3734a7591746e268f1a34b487f95a2d2fc15f646305bf738b1bffa3
+v4.3.0 UX & DX Overhaul Manifest Hash: 4ce67bc167260ac9647af6e541272502fc1588fa8b0e44924cd2bbf24d721fbc
 v4.2.3 OWASP Core Hardening Manifest Hash: ba986ce587710bf2028b112340c229f639fd2fbcb6be7751ac96b4dfe623ad19
 v4.2.2 MCP Burst Guard Manifest Hash: f1329ba99a93db6abeaa6f185ce40327ce2260c53f29ef770477ff1bf22a2546
 v4.2.1 SARA-RegDoc-60 Structural Hardening Manifest Hash: f4a77d5537c6c3c60f982ed30b8dd7d6892b3c55a33c338ffb8f2f818de93700
@@ -13,7 +14,7 @@ Includes native integration of the TraceKit audit engine and SQLite WAL ledger.
 """
 from __future__ import annotations
 
-__version__ = "4.2.3"
+__version__ = "4.3.0"
 
 from ctxfw.core.contracts import (
     OptimizationRequestDTO,

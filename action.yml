@@ -1,15 +1,20 @@
 # manifest_hash: 4a446cfc7aa488cc2b193750e694b95f5b66d694387ecd5b66d2090c0303f6be
-name: "CTXFW // Sovereign Context Firewall & SWE-Gate CI"
+name: "CTXFW // Context Firewall & SWE-Gate CI"
 author: "Heuristico Lab"
-description: "Zero-Egress AI Agent Governance, SARA Prompt Injection Sieve, and SWE-Gate Pull Request Verifier with FinOps Telemetry."
+description: "Local, zero-egress architectural gate for pull requests: static diff checks, prompt-injection screening, optional Team summaries."
 branding:
   icon: "shield"
   color: "green"
 
 inputs:
+  ctxfw-version:
+    description: "ctxfw version to install from PyPI (pinned for reproducible CI)."
+    required: false
+    default: "4.3.0"
   license-key:
-    description: "CTXFW Team Squad ($199/mo flat) or 7-Day Trial cryptographic license key (CTXFW_LICENSE_KEY)."
-    required: true
+    description: "Optional Team Governance license key ($249/mo, CTXFW_LICENSE_KEY). Required only when github-summary is 'true'. Local gate checks are free."
+    required: false
+    default: ""
   diff-range:
     description: "Git revision range to inspect (e.g. origin/main...HEAD or HEAD~1..HEAD)."
     required: false
@@ -19,28 +24,39 @@ inputs:
     required: false
     default: "10"
   github-summary:
-    description: "Append Markdown FinOps & SWE-Gate audit summary to $GITHUB_STEP_SUMMARY."
+    description: "Append a Markdown verdict to $GITHUB_STEP_SUMMARY (requires a Team license key)."
     required: false
-    default: "true"
+    default: "false"
 
 runs:
   using: "composite"
   steps:
-    - name: Install Context Firewall (ctxfw)
+    - name: Install ctxfw
       shell: bash
+      env:
+        CTXFW_VERSION: ${{ inputs.ctxfw-version }}
       run: |
-        python3 -m pip install --upgrade pip ctxfw
+        python3 -m pip install --upgrade pip
+        python3 -m pip install "ctxfw==${CTXFW_VERSION}"
 
-    - name: Verify CTXFW License & Execute SWE-Gate CI Check
+    - name: Run SWE-Gate (ctxfw gate)
       shell: bash
       env:
         CTXFW_LICENSE_KEY: ${{ inputs.license-key }}
+        DIFF_RANGE: ${{ inputs.diff-range }}
+        MAX_DELTA: ${{ inputs.max-cyclomatic-delta }}
+        GITHUB_SUMMARY: ${{ inputs.github-summary }}
       run: |
-        set -e
-        ctxfw license status
+        set -euo pipefail
+        PATCH_FILE="${RUNNER_TEMP:-/tmp}/ctxfw_pr.patch"
+        git diff "${DIFF_RANGE}" > "${PATCH_FILE}"
         SUMMARY_FLAG=""
-        if [ "${{ inputs.github-summary }}" = "true" ]; then
+        if [ "${GITHUB_SUMMARY}" = "true" ]; then
+          if [ -z "${CTXFW_LICENSE_KEY}" ]; then
+            echo "github-summary requires a Team license key (input: license-key)." >&2
+            exit 1
+          fi
+          ctxfw license status
           SUMMARY_FLAG="--github-summary"
         fi
-        git diff ${{ inputs.diff-range }} > /tmp/ctxfw_pr.patch || true
-        ctxfw gate --diff-file /tmp/ctxfw_pr.patch --max-cyclomatic-delta "${{ inputs.max-cyclomatic-delta }}" $SUMMARY_FLAG
+        ctxfw gate --diff "${PATCH_FILE}" --max-cyclomatic-delta "${MAX_DELTA}" ${SUMMARY_FLAG}

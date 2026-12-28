@@ -52,7 +52,7 @@ def test_benchmark_run_table_output(sample_project: Path, monkeypatch):
     assert "main.py" in output
     assert "Projected FinOps Savings" in output
     assert "Audit generated via ctxfw" in output
-    assert "contacto@heuristicolab.com" in output
+    assert "mo@heuristicolab.com" in output
 
 
 def test_benchmark_run_json_output(sample_project: Path, monkeypatch):
@@ -84,7 +84,7 @@ def test_benchmark_run_markdown_output(sample_project: Path, monkeypatch):
     assert "| Target Module | Raw Tokens | Pruned Tokens | Reduction |" in output
     assert "main.py" in output
     assert "Audit generated via `ctxfw`" in output
-    assert "contacto@heuristicolab.com" in output
+    assert "mo@heuristicolab.com" in output
 
 
 def test_benchmark_target_not_found(sample_project: Path, monkeypatch):

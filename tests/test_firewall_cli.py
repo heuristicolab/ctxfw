@@ -135,14 +135,14 @@ def test_handle_init_command_creates_expected_artifacts(tmp_path: Path, monkeypa
     mcp_data = json.loads(mcp_file.read_text(encoding="utf-8"))
     assert "mcpServers" in mcp_data
     assert "ctxfw" in mcp_data["mcpServers"]
-    assert mcp_data["mcpServers"]["ctxfw"]["command"] == "python"
-    assert mcp_data["mcpServers"]["ctxfw"]["args"] == ["-m", "ctxfw.mcp"]
+    assert mcp_data["mcpServers"]["ctxfw"]["command"]
+    assert mcp_data["mcpServers"]["ctxfw"]["args"] in [["-m", "ctxfw.mcp"], ["mcp"]]
 
     # 2. Directivas del Agente (Rules)
     rules_file = target_dir / ".agent" / "rules.yaml"
     assert rules_file.is_file()
     rules_content = rules_file.read_text(encoding="utf-8")
-    assert "Arquitecto Perimetral Soberano" in rules_content
+    assert "ctxfw Perimeter Architect" in rules_content
     assert "FIREWALL_LAW_01" in rules_content
     assert "FIREWALL_LAW_02" in rules_content
     assert "FINOPS_AUDIT_03" in rules_content
@@ -151,9 +151,9 @@ def test_handle_init_command_creates_expected_artifacts(tmp_path: Path, monkeypa
     laws_file = target_dir / ".agents" / "rules" / "firewall_laws.md"
     assert laws_file.is_file()
     laws_content = laws_file.read_text(encoding="utf-8")
-    assert "# Leyes Perimetrales del Cortafuegos (ctxfw)" in laws_content
-    assert "Cero Lecturas en Bruto" in laws_content
-    assert "Soberanía Local" in laws_content
+    assert "# Perimeter Laws (ctxfw)" in laws_content
+    assert "No raw reads of dependencies" in laws_content
+    assert "Local first" in laws_content
 
     # 4. Skill Descubrible para Antigravity y Cursor
     skill_file = target_dir / ".agents" / "skills" / "context-firewall" / "SKILL.md"
@@ -165,11 +165,11 @@ def test_handle_init_command_creates_expected_artifacts(tmp_path: Path, monkeypa
 
     # Stdout feedback
     out = mock_stdout.getvalue()
-    assert "[*] Workspace soberano inicializado exitosamente en:" in out
-    assert ".mcp.json (Servidor MCP stdio)" in out
-    assert ".agent/rules.yaml (Leyes del Arquitecto Perimetral)" in out
-    assert ".agents/rules/firewall_laws.md (Gobernanza)" in out
-    assert ".agents/skills/context-firewall/SKILL.md (Skill nativa)" in out
+    assert "[*] Workspace initialized at:" in out
+    assert ".mcp.json (ctxfw MCP stdio server, merged)" in out
+    assert ".agent/rules.yaml (agent rules)" in out
+    assert ".agents/rules/firewall_laws.md (perimeter laws)" in out
+    assert ".agents/skills/context-firewall/SKILL.md (skill)" in out
 
 
 def test_handle_init_command_default_cwd(tmp_path: Path, monkeypatch):

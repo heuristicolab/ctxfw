@@ -142,7 +142,7 @@ def test_ast_pruner_depth_nominal_strips_methods():
 def test_ast_pruner_syntax_error():
     """Asserts graceful rejection on invalid Python grammar without daemon panic."""
     req = OptimizationRequestDTO(source_code="def broken_syntax(:")
-    with pytest.raises(ValueError, match="Error de sintaxis"):
+    with pytest.raises(ValueError, match="Syntax error"):
         DeterministicContextPruner.prune(req)
 
 

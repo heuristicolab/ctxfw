@@ -11,7 +11,7 @@ No cloud proxy · No vector DB · No telemetry · Pure local stdio
 
 [![PyPI Version](https://img.shields.io/pypi/v/ctxfw?style=flat-square&label=PyPI&color=007ec6)](https://pypi.org/project/ctxfw/)
 [![Python Versions](https://img.shields.io/pypi/pyversions/ctxfw?style=flat-square)](https://pypi.org/project/ctxfw/)
-[![Test Suite](https://img.shields.io/badge/tests-745%2F745%20passing-00C853?style=flat-square)](https://github.com/heuristicolab/ctxfw/actions/workflows/ci.yaml)
+[![Test Suite](https://img.shields.io/badge/tests-787%2F787%20passing-00C853?style=flat-square)](https://github.com/heuristicolab/ctxfw/actions/workflows/ci.yaml)
 [![OWASP DevSecOps Guideline](https://img.shields.io/badge/OWASP%20DevSecOps-AI%20Agent%20%26%20MCP%20Security-003366?style=flat-square)](https://github.com/OWASP/DevSecOpsGuideline/blob/master/current-version/2-Process/2-2-Develop/2-2-5-AI-Agent-and-MCP-Security.md#open-source)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-black?style=flat-square)](https://github.com/heuristicolab/ctxfw/blob/main/LICENSE)
 [![heuristicolab/ctxfw MCP server](https://glama.ai/mcp/servers/heuristicolab/ctxfw/badges/score.svg)](https://glama.ai/mcp/servers/heuristicolab/ctxfw)
@@ -22,14 +22,14 @@ No cloud proxy · No vector DB · No telemetry · Pure local stdio
 <td align="center"><b>0.87 ms</b><br><sub>P50 prompt-injection check</sub></td>
 <td align="center"><b>0 / 571</b><br><sub>leaks on live HTTP fuzzer</sub></td>
 <td align="center"><b>0 B</b><br><sub>outbound code egress</sub></td>
-<td align="center"><b>745 / 745</b><br><sub>offline tests (v4.2.3)</sub></td>
+<td align="center"><b>787 / 787</b><br><sub>offline tests (v4.3.0)</sub></td>
 </tr>
 </table>
 
 [Quickstart](#quickstart) • [How It Works](#how-it-works) • [Empirical Benchmarks](#empirical-benchmarks) • [MCP & CLI Reference](#mcp-tools-and-cli-reference) • [Architecture](#architecture) • [Editions](#editions-and-enterprise) • [Docs Index](https://github.com/heuristicolab/ctxfw/blob/main/docs/README.md) • [Changelog](https://github.com/heuristicolab/ctxfw/blob/main/CHANGELOG.md)
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/heuristicolab/ctxfw/main/logos/ctxfw_v411_live_demo.svg" alt="ctxfw v4.2.3 live terminal demo — pre-ingestion prompt-injection gate, AST context pruner, and CI diff gate" width="100%">
+  <img src="https://raw.githubusercontent.com/heuristicolab/ctxfw/main/logos/ctxfw_v411_live_demo.svg" alt="ctxfw live terminal demo — pre-ingestion prompt-injection gate, AST context pruner, and CI diff gate" width="100%">
 </p>
 
 </div>
@@ -44,15 +44,23 @@ pipx install ctxfw       # Isolated CLI install
 pip install "ctxfw[polyglot,proxy]"  # Add TypeScript/Go/Java Tree-sitter + loopback proxy
 ```
 
-Standalone zero-Python executables (`v4.2.3`) for Linux, macOS, and Windows are published on [GitHub Releases](https://github.com/heuristicolab/ctxfw/releases/latest).
+Standalone zero-Python executables (`v4.3.0`) for Linux, macOS, and Windows are published on [GitHub Releases](https://github.com/heuristicolab/ctxfw/releases/latest).
 
 Configure Claude Code, Claude Desktop, Cursor, and Windsurf in one idempotent command (`.bak.<timestamp>` backups created automatically):
 
 ```bash
-ctxfw init               # Auto-detect and wire installed IDEs
-ctxfw install --claude   # Wire Claude Code / Desktop specifically
-ctxfw init --repo .      # Install deterministic pre-commit specification gate
-ctxfw doctor             # Verify installation & local SQLite WAL integrity
+ctxfw setup --dry-run    # Preview which IDE configs would change (nothing is written)
+ctxfw setup              # Auto-detect and wire installed IDEs (backups first)
+ctxfw setup --repo .     # Add a SPEC.axioms.md template + pre-commit spec gate
+ctxfw doctor             # Read-only health check (add --json for scripts)
+```
+
+Then try it on your own code (all offline):
+
+```bash
+ctxfw pack path/to/file.py          # Compact imports into typed interfaces (add --copy for clipboard)
+ctxfw scan untrusted.txt            # Screen a file for prompt injection / hidden Unicode (exit 1 on findings; use - for stdin)
+ctxfw check spec SPEC.axioms.md     # Verify a spec brief (bounds, FSM, error taxonomy, 5+ negative invariants)
 ```
 
 Reusable Agent Skill (`SKILL.md`) and guided walkthroughs for Claude Code, Cursor, and Antigravity: [skills/ctxfw/SKILL.md](https://github.com/heuristicolab/ctxfw/blob/main/skills/ctxfw/SKILL.md) · [AGENTS.md](https://github.com/heuristicolab/ctxfw/blob/main/AGENTS.md) · [CLAUDE.md](https://github.com/heuristicolab/ctxfw/blob/main/CLAUDE.md)
@@ -60,8 +68,8 @@ Reusable Agent Skill (`SKILL.md`) and guided walkthroughs for Claude Code, Curso
 For non-MCP agents (Aider, OpenCode Interpreter, Continue.dev), start the local loopback proxy:
 
 ```bash
-ctxfw proxy --port 8765
-export ANTHROPIC_BASE_URL="http://localhost:8765/v1"
+ctxfw serve proxy --port 8765
+export ANTHROPIC_BASE_URL="http://localhost:8765"
 export OPENAI_BASE_URL="http://localhost:8765/v1"
 ```
 
@@ -99,7 +107,7 @@ Measured offline (`0 bytes` stdout JSON-RPC leak, `100% PASS` via `ast.parse()`)
 
 **Cost Mechanics:** On cold turns, dynamic tool outputs, or providers without prompt-cache hits, pruning `~72.4%` of peripheral context trims single-turn token mass by `3.62x`; paired with multi-turn trace folding, compounding reaches up to `4.2x` in legacy multi-turn billing models (with provider prompt caching enabled, dollar savings are smaller on repeated prefix tokens while latency and context dilution still improve).
 
-### 2. Security, Regulatory/OCR Suites & Live Production Defense (`ctxfw v4.2.3`)
+### 2. Security, Regulatory/OCR Suites & Live Production Defense (measured on `v4.2.3`)
 
 | Suite / Engine | Measured Scope & Benign Sample Size | Recall / Defense Outcome | Controlled False Positive Rate | P50 / P95 Latency | Dossier |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -120,7 +128,7 @@ python benchmarks/run_regulatory_ocr_benchmark.py --json
 
 ### 3. Pre-Ingestion Local Boundary vs. Cloud Runtime WAFs
 
-| Dimension | CTXFW (`v4.2.3`, Pre-Ingestion Local) | Cloud Runtime WAFs (`Lakera`, `Prisma AIRS`, `Protect AI`, `Cloudflare AI`) |
+| Dimension | CTXFW (`v4.3.0`, Pre-Ingestion Local) | Cloud Runtime WAFs (`Lakera`, `Prisma AIRS`, `Protect AI`, `Cloudflare AI`) |
 | :--- | :--- | :--- |
 | **Enforcement Point** | Local AST, CLI, Git Hook, MCP `stdio`, loopback proxy | Cloud HTTP edge after payload assembly |
 | **Data Sovereignty** | `100% Zero-Egress` (RAM + local SQLite WAL) | Outbound code/context transmission to third-party API |
@@ -142,23 +150,23 @@ python benchmarks/run_regulatory_ocr_benchmark.py --json
 | **`resolve_context_bundle`** | Build topological `D0 -> D3` dependency context bundle | `target_file`, `project_root` |
 | **`evaluate_spec_axioms`** | Score formal specification against ACI `≥ 0.9000` invariants | `brief_text` |
 | **`evaluate_patch`** | Enforce `SWE-Gate` bounds on unified git diffs (`ALLOW_MERGE` / `REJECT`) | `diff_text`, `max_cyclomatic_delta` (`10`) |
-| **`query_audit_ledger`** | Retrieve & verify `TraceKit` SHA-256 chains and `EVL-*` verdicts | `evaluation_id`, `session_id` |
+| **`query_audit_ledger`** | Retrieve & verify `TraceKit` SHA-256 chains and `EVL-*` verdicts | `evaluation_id`, `session_id`, `latest` |
 
 ### Core CLI Commands
 
+Seven commands cover day-to-day use; older names (`init`, `install`, `mcp`, `proxy`, `service`, `ci`, `gate`, `spec`, `trace`, `audit`, `benchmark`, `report`) keep working as aliases. Every command that produces a report supports `--json`; `scan`, `check spec`, and `check diff` also support `--sarif` (SARIF 2.1.0).
+
 | Command | Role |
 | :--- | :--- |
-| `ctxfw <target_file>` | Compact `D0 -> D3` dependency graph and copy prompt to clipboard (`--no-clip --stdout`) |
-| `ctxfw init [--claude \| --global \| --repo]` | Configure Claude Code CLI, Claude Desktop, Cursor, Windsurf, or git pre-commit hook |
-| `ctxfw doctor` | Verify Python runtime, `stdio` isolation, Tree-sitter grammars, SQLite WAL & `TraceKit` ledger |
-| `ctxfw mcp` | Start pure JSON-RPC 2.0 MCP `stdio` server |
-| `ctxfw proxy [--port 8765]` | Start loopback OpenAI/Anthropic reverse proxy |
-| `ctxfw gate [--diff pr.patch \| --staged] [--github-summary]` | Deterministic CI/CD PR gatekeeper (`SWE-Gate`) |
-| `ctxfw ci [--base ... --head ...]` | Topological PR dependency & FinOps analyzer |
-| `ctxfw spec verify SPEC.axioms.md` | Verify specification axioms, bounds, FSM, and error taxonomy (`ACI ≥ 0.9000`) |
-| `ctxfw trace verify` | Verify append-only SHA-256 hash chain integrity across `tracekit.db` |
-| `ctxfw benchmark ./src [--format json]` | Measure real AST token reduction and projected savings on a repository |
-| `ctxfw audit` / `ctxfw report` / `ctxfw service` | Export local FinOps reports or manage background OS service |
+| `ctxfw pack <file> [root]` | Compact the file's local imports into an AST bundle. The file you edit stays 100% intact. Project root is auto-detected; `--copy` opts in to the clipboard, `--stdout` prints the bundle |
+| `ctxfw scan <file \| ->` | Screen a file or stdin for prompt-injection directives, role overrides, and hidden Unicode (exit `1` on findings; `--strip` prints neutralized text) |
+| `ctxfw check spec <file>` | Verify specification axioms, bounds, FSM, and error taxonomy (`ACI ≥ 0.9000`, content SHA-256 in the scorecard) |
+| `ctxfw check diff [--diff pr.patch \| --staged]` | Free local diff gate (`SWE-Gate`): cyclomatic delta, `# type: ignore`, banned imports. Static-only unless you pass `--tests-passed` / `--tests-failed` |
+| `ctxfw check ledger` / `ctxfw check ci` | Verify the append-only SHA-256 audit chain, or summarize PR dependency and token impact |
+| `ctxfw setup [--dry-run] [--claude \| --global \| --repo .]` | Wire the MCP server into detected agents (timestamped backups) or add the pre-commit spec gate |
+| `ctxfw doctor [--json]` | Read-only diagnostics: Python runtime, `stdio` isolation, grammars, SQLite WAL, ledger anchor |
+| `ctxfw serve mcp \| proxy \| service` | Run the stdio MCP server, the loopback proxy (`127.0.0.1:8765`), or the background service |
+| `ctxfw stats [audit \| benchmark \| report]` | Local token-savings ledger, repository benchmark, and shareable ROI / team reports (roast banner is off by default) |
 
 **Agent Skill & Ecosystem Directories:**
 
@@ -198,8 +206,8 @@ The entire single-developer CLI, 5-tool MCP server, `SARA` firewall, `SWE-Gate`,
 
 | Edition | Scope | Reference |
 | :--- | :--- | :--- |
-| **Community Open-Core (`Apache 2.0`)** | Full 5-tool MCP `stdio` server, `D0 -> D3` AST pruner, `SARA`, `PASAC`, `SWE-Gate`, local SQLite WAL audit ledger, standalone CLI binaries | Free · `pip install ctxfw` |
-| **Team Governance & CI Gate** | Automated squad PR gates (`ctxfw gate --github-summary`), SHA-256 team FinOps rollup (`ctxfw report --team-merge`), unified policies | [Pricing & Squad Plans](https://ctxfw.heuristicolab.com/pricing/) |
+| **Community Open-Core (`Apache 2.0`)** | Full 5-tool MCP `stdio` server, `D0 -> D3` AST pruner, `SARA`, `PASAC`, local `SWE-Gate` diff check, local SQLite WAL audit ledger, offline-by-default license handling (online revocation is opt-in), standalone CLI binaries | Free · `pip install ctxfw` |
+| **Team Governance & CI Gate** (`$249 USD/month`, up to 15 developers) | PR job summaries (`ctxfw gate --github-summary`), SHA-256 team FinOps rollup (`ctxfw report --team-merge`), unified policies. The local diff gate itself stays free | [Pricing & Squad Plans](https://ctxfw.heuristicolab.com/pricing/) |
 | **CTXFW Enterprise (Custom VPC / Air-Gapped)** | Multi-vault `/mcp/<vault_slug>` isolation, federated `JWKS`/`Ed25519`, PostgreSQL/Redis HA, `.sont` cartridges, SIEM/`NOM-151`, Red Hat UBI9 | [Enterprise Inquiries](mailto:mo@heuristicolab.com) |
 
 ### Official GitHub Action
@@ -218,7 +226,7 @@ The entire single-developer CLI, 5-tool MCP server, `SARA` firewall, `SWE-Gate`,
 
 - [Documentation Index (`docs/README.md`)](https://github.com/heuristicolab/ctxfw/blob/main/docs/README.md)
 - [Operating Manual (`USER_MANUAL.md`)](https://github.com/heuristicolab/ctxfw/blob/main/USER_MANUAL.md)
-- [Changelog (`CHANGELOG.md`)](https://github.com/heuristicolab/ctxfw/blob/main/CHANGELOG.md) · [v4.2.3 Release Notes](https://github.com/heuristicolab/ctxfw/blob/main/docs/RELEASE_NOTES_v4.2.3.md) · [v4.2.2 Release Notes](https://github.com/heuristicolab/ctxfw/blob/main/docs/RELEASE_NOTES_v4.2.2.md) · [v4.2.1 Release Notes](https://github.com/heuristicolab/ctxfw/blob/main/docs/RELEASE_NOTES_v4.2.1.md) · [v4.2.0 Release Notes](https://github.com/heuristicolab/ctxfw/blob/main/docs/RELEASE_NOTES_v4.2.0.md)
+- [Changelog (`CHANGELOG.md`)](https://github.com/heuristicolab/ctxfw/blob/main/CHANGELOG.md) · [v4.3.0 Release Notes](https://github.com/heuristicolab/ctxfw/blob/main/docs/RELEASE_NOTES_v4.3.0.md) · [v4.2.3 Release Notes](https://github.com/heuristicolab/ctxfw/blob/main/docs/RELEASE_NOTES_v4.2.3.md) · [v4.2.2 Release Notes](https://github.com/heuristicolab/ctxfw/blob/main/docs/RELEASE_NOTES_v4.2.2.md) · [v4.2.1 Release Notes](https://github.com/heuristicolab/ctxfw/blob/main/docs/RELEASE_NOTES_v4.2.1.md) · [v4.2.0 Release Notes](https://github.com/heuristicolab/ctxfw/blob/main/docs/RELEASE_NOTES_v4.2.0.md)
 - [Security Policy (`SECURITY.md`)](https://github.com/heuristicolab/ctxfw/blob/main/SECURITY.md)
 - [Contributing Guide (`CONTRIBUTING.md`)](https://github.com/heuristicolab/ctxfw/blob/main/CONTRIBUTING.md)
 - [Apache 2.0 License (`LICENSE`)](https://github.com/heuristicolab/ctxfw/blob/main/LICENSE)

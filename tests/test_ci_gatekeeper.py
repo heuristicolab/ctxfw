@@ -90,7 +90,7 @@ def test_generate_markdown_summary(repo_fixture: Path):
     gatekeeper = CIGatekeeper(project_root=repo_fixture)
     changed = [repo_fixture / "order_controller.py"]
     perimeter = gatekeeper.classify_perimeter(changed)
-    summary = gatekeeper.generate_markdown_summary(perimeter)
+    summary = gatekeeper.generate_markdown_summary(perimeter, include_pre_commit=True)
 
     assert "# Context Firewall — PR Dependency & FinOps Impact Summary" in summary
     assert "| Module | Distance | Applied Depth |" in summary

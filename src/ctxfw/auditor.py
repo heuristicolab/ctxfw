@@ -1,3 +1,4 @@
+# manifest_hash_ux_v43: 4ce67bc167260ac9647af6e541272502fc1588fa8b0e44924cd2bbf24d721fbc
 """
 src/ctxfw/auditor.py — FinOps Ledger & Token Economics Auditor (v3.4.0)
 Calculates token reduction metrics, USD cost avoidance, and cache bypass efficiency
@@ -7,11 +8,14 @@ from __future__ import annotations
 
 import argparse
 import sqlite3
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 from pydantic import BaseModel, ConfigDict, Field
 
+from ctxfw import __version__
+from ctxfw.cli.output import CLR_BOLD, CLR_EMERALD, CLR_RESET, format_usd, gate_stream, hr, safe_write, section_header, supports_color
 from ctxfw.core.pruner import DeterministicContextPruner
 from ctxfw.core.topological import TopologicalContextBundleDTO
 from ctxfw.storage.cache import get_canonical_cache_path
@@ -137,7 +141,10 @@ class FinOpsAuditor:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="ctxfw-audit — Token Economics & FinOps Auditor (v3.4.0)")
+    parser = argparse.ArgumentParser(
+        prog="ctxfw audit",
+        description=f"ctxfw audit — Local Token & FinOps Ledger (v{__version__})",
+    )
     parser.add_argument("--db", type=str, default=None, help="Path to SQLite cache database (defaults to canonical XDG path)")
     parser.add_argument("--price", type=float, default=3.0, help="Base USD price per 1M tokens")
     parser.add_argument("--json", action="store_true", help="Print report as JSON to stdout")
@@ -147,15 +154,28 @@ def main():
     if args.json:
         print(report.model_dump_json(indent=2))
     else:
-        print("======================================================")
-        print("   CTXFW FINOPS LEDGER & AUDIT TELEMETRY              ")
-        print("======================================================")
-        print(f"Total Tokens Evaluated: {report.total_tokens_evaluated:,}")
-        print(f"Net Tokens Saved:       {report.net_tokens_saved:,}")
-        print(f"Estimated USD Savings:  ${report.estimated_usd_savings:.6f}")
-        print(f"Air-gapped Certified:   {report.air_gapped_certified}")
-        print(f"Timestamp:              {report.timestamp}")
-        print("======================================================")
+        raw = sys.stdout
+        out = gate_stream(raw)
+        color = supports_color(raw)
+
+        def hl(text: str) -> str:
+            return f"{CLR_BOLD}{CLR_EMERALD}{text}{CLR_RESET}" if color else text
+
+        out.write(section_header("CTXFW FINOPS LEDGER", f"v{__version__} · local SQLite WAL · zero egress", 64, raw))
+        pct = (
+            report.net_tokens_saved / report.total_tokens_evaluated * 100.0
+            if report.total_tokens_evaluated > 0
+            else 0.0
+        )
+        out.write(f"Total Tokens Evaluated: {report.total_tokens_evaluated:,}\n")
+        out.write(f"Net Tokens Saved:       {hl(f'{report.net_tokens_saved:,} ({pct:.1f}%)')}\n")
+        out.write(
+            f"Estimated USD Savings:  {hl(format_usd(report.estimated_usd_savings) + ' USD')} "
+            f"(at ${args.price:.2f}/1M tokens)\n"
+        )
+        out.write(f"Air-gapped Certified:   {report.air_gapped_certified}\n")
+        out.write(f"Timestamp:              {report.timestamp}\n")
+        out.write(hr(64, raw) + "\n")
         try:
             from ctxfw.roast import generate_finops_roast
             roast_msg = generate_finops_roast(

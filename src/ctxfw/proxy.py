@@ -1,9 +1,10 @@
 """
-src/ctxfw/proxy.py — Perimeter Reverse Proxy Service (v3.5.0)
+src/ctxfw/proxy.py — Local reverse proxy for OpenAI / Anthropic compatible clients
 Manifest Hash: 22765740d4ee59328c52f4259f862ac6c389a2cb8d863021cf64fd0027f22310
 manifest_hash_wave1c: 00743e30ed7cee52140a1538a8622aeccb12a6c524adc80d875ab067bd39f762
 manifest_hash_wave2d2: 34ae93e3f71bcaab59019e9e0139a4b24b69b82c2005b25e5049329f84b1aa2c
 manifest_hash_owasp_hardening_2026: ba986ce587710bf2028b112340c229f639fd2fbcb6be7751ac96b4dfe623ad19
+manifest_hash_ux_v43: 4ce67bc167260ac9647af6e541272502fc1588fa8b0e44924cd2bbf24d721fbc
 Transparent HTTP reverse proxy implementing the Context Firewall policy
 for OpenAI (/v1/chat/completions) and Anthropic (/v1/messages) protocols.
 Enforces FinOps Policy Governance (model clamping, token caps, thinking budget, circuit breaker).
@@ -22,10 +23,33 @@ import sys
 import time
 from typing import Any, Dict, Optional, Tuple, Union
 
-from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request, Response
-from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
-import httpx
-import uvicorn
+from ctxfw import __version__
+
+try:  # Optional dependencies: pip install "ctxfw[proxy]"
+    from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request, Response
+    from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+    import httpx
+    import uvicorn
+
+    _PROXY_DEPS_AVAILABLE = True
+except ImportError:  # pragma: no cover - exercised only without the proxy extra
+    _PROXY_DEPS_AVAILABLE = False
+
+    class _MissingProxyDep:
+        """Inert placeholder so this module imports cleanly without the optional proxy extra."""
+
+        def __getattr__(self, name: str) -> "_MissingProxyDep":
+            return self
+
+        def __call__(self, *args: Any, **kwargs: Any) -> Any:
+            if len(args) == 1 and not kwargs and callable(args[0]):
+                return args[0]
+            return self
+
+    _missing = _MissingProxyDep()
+    BackgroundTasks = Depends = FastAPI = Header = HTTPException = Request = Response = _missing
+    HTMLResponse = JSONResponse = StreamingResponse = _missing
+    httpx = uvicorn = _missing
 
 from ctxfw.core.contracts import (
     OptimizationRequestDTO,
@@ -54,13 +78,14 @@ from ctxfw.tracelite.reducer import TraceLiteReducer, is_edit_action
 
 
 DEFAULT_PROXY_HOST: str = "127.0.0.1"
+DEFAULT_PROXY_PORT: int = 8765
 _USD_QUANTUM: Decimal = Decimal("0.000001")
 _ONE_MILLION: Decimal = Decimal("1000000")
 _MAX_SECURITY_AUDIT_EVENTS: int = 256
 
 app = FastAPI(
     title="Context Firewall Reverse Proxy",
-    version="3.5.0",
+    version=__version__,
     description="Transparent perimeter reverse proxy compacting LLM code contexts with sub-5ms latency, full-duplex SSE streaming, and sovereign telemetry.",
 )
 app.state.bound_host = DEFAULT_PROXY_HOST
@@ -1121,7 +1146,7 @@ def health_check():
 
     return {
         "status": "healthy",
-        "version": "3.3.0",
+        "version": __version__,
         "service": "context-firewall-proxy",
         "fail_open_policy": not _is_proxy_fail_closed(),
         "cache_entries": cache_entries,
@@ -1136,8 +1161,8 @@ def root_index():
         "status": "ready",
         "message": "Context Firewall Reverse Proxy Gateway is active.",
         "dashboard": "/dashboard",
-        "openai_base_url": "http://localhost:8080/v1",
-        "anthropic_base_url": "http://localhost:8080",
+        "openai_base_url": f"http://localhost:{DEFAULT_PROXY_PORT}/v1",
+        "anthropic_base_url": f"http://localhost:{DEFAULT_PROXY_PORT}",
         "health": "/health",
     }
 
@@ -1148,7 +1173,7 @@ def v1_discovery():
     """Root v1 discovery endpoint confirming gateway availability for IDE integrations."""
     return {
         "service": "context-firewall-proxy",
-        "version": "3.5.0",
+        "version": __version__,
         "status": "ready",
         "endpoints": {
             "chat_completions": "/v1/chat/completions",
@@ -1309,6 +1334,22 @@ async def messages_completion(
     )
 
 
+@app.post("/v1/v1/messages")
+async def messages_completion_v1_alias(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    x_context_firewall_bypass: Optional[str] = Header(None, alias="X-Context-Firewall-Bypass"),
+    x_context_firewall_admin_token: Optional[str] = Header(None, alias="X-Context-Firewall-Admin-Token"),
+):
+    """Alias for Anthropic clients configured with ANTHROPIC_BASE_URL=http://localhost:8765/v1."""
+    return await messages_completion(
+        request=request,
+        background_tasks=background_tasks,
+        x_context_firewall_bypass=x_context_firewall_bypass,
+        x_context_firewall_admin_token=x_context_firewall_admin_token,
+    )
+
+
 # =========================================================================
 # Control Plane: Central Telemetry & FinOps Endpoints (HU-02)
 # =========================================================================
@@ -1358,14 +1399,19 @@ async def dashboard_view():
 
 def build_proxy_arg_parser() -> argparse.ArgumentParser:
     """Build CLI argument parser for ctxfw-proxy with loopback default host."""
-    parser = argparse.ArgumentParser(description="ctxfw-proxy — Perimeter Reverse Proxy Service (v3.5.0)")
+    parser = argparse.ArgumentParser(description=f"ctxfw proxy: local reverse proxy (v{__version__})")
     parser.add_argument("--host", type=str, default=DEFAULT_PROXY_HOST, help="Host address to bind")
-    parser.add_argument("--port", type=int, default=8080, help="Port to listen on")
+    parser.add_argument("--port", type=int, default=DEFAULT_PROXY_PORT, help=f"Port to listen on (default: {DEFAULT_PROXY_PORT})")
     parser.add_argument("--upstream", type=str, default=None, help="Upstream base URL")
     return parser
 
 
 def main():
+    if not _PROXY_DEPS_AVAILABLE:
+        sys.stderr.write(
+            '[ERROR] ctxfw proxy requires optional dependencies. Install them with: pip install "ctxfw[proxy]"\n'
+        )
+        sys.exit(1)
     parser = build_proxy_arg_parser()
     args = parser.parse_args()
 

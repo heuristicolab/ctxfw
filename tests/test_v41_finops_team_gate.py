@@ -295,6 +295,7 @@ def test_ctxfw_gate_cli_allow_and_fail_closed_reject(tmp_path: Path, monkeypatch
             "3",
             "--repo-name",
             "heuristico/ctxfw",
+            "--github-summary",
             "--json",
         ]
     )
@@ -352,6 +353,26 @@ def test_ctxfw_gate_cli_allow_and_fail_closed_reject(tmp_path: Path, monkeypatch
     )
     assert rc_failed_tests == 1
 
+    # Local gate is free (Apache-2.0): works without any license key and stays static-only.
+    monkeypatch.delenv("CTXFW_LICENSE_KEY", raising=False)
+    isolated_home = tmp_path / "no_license_home"
+    isolated_home.mkdir(exist_ok=True)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: isolated_home))
+    monkeypatch.chdir(isolated_home)
+    capsys.readouterr()
+    rc_free = handle_gate_command(["--diff", str(clean_diff_file), "--json"])
+    assert rc_free == 0
+    json_free = json.loads(capsys.readouterr().out)
+    assert json_free["static_only"] is True
+    assert json_free["functional_tests"] == "NOT_SUPPLIED"
+    assert json_free["is_functional_passed"] is None
+
+    # Team summary stays license-gated and fails closed.
+    capsys.readouterr()
+    rc_summary_unlicensed = handle_gate_command(["--diff", str(clean_diff_file), "--github-summary", "--json"])
+    assert rc_summary_unlicensed == 1
+    assert json.loads(capsys.readouterr().out)["verdict"] == "LICENSE_REQUIRED"
+
 
 def test_dante_sara_benchmark_action_and_pentad_wal() -> None:
     """Verifies the reproducible 24-vector SARA prompt-injection benchmark, GitHub Action manifest, and Pentad WAL check."""
@@ -374,6 +395,6 @@ def test_dante_sara_benchmark_action_and_pentad_wal() -> None:
 
     doc_report = run_doctor()
     check_names = {c.name: c for c in doc_report.checks}
-    assert "Sovereign Pentad WAL Ledgers" in check_names
-    assert check_names["Sovereign Pentad WAL Ledgers"].status == "OK"
+    assert "Local Audit WAL Ledgers" in check_names
+    assert check_names["Local Audit WAL Ledgers"].status == "OK"
 

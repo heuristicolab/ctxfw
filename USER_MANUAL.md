@@ -1,10 +1,10 @@
-# CTXFW Operating Manual & Architecture Runbook (`v4.2.3`)
+# CTXFW Operating Manual & Architecture Runbook (`v4.3.0`)
 
 [![PyPI Version](https://img.shields.io/pypi/v/ctxfw?style=flat-square&label=PyPI)](https://pypi.org/project/ctxfw/)
 [![Python Versions](https://img.shields.io/pypi/pyversions/ctxfw?style=flat-square)](https://pypi.org/project/ctxfw/)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-black?style=flat-square)](LICENSE)
 
-> **Current Version:** `ctxfw v4.2.3` · **Release Notes:** [`docs/RELEASE_NOTES_v4.2.3.md`](docs/RELEASE_NOTES_v4.2.3.md) · **Suite Status:** `743/743` tests passing · **Standalone Windows Binary:** `~15 MB` (`19` embedded `.sql`/`.json` assets)
+> **Current Version:** `ctxfw v4.3.0` · **Release Notes:** [`docs/RELEASE_NOTES_v4.3.0.md`](docs/RELEASE_NOTES_v4.3.0.md) · **Suite Status:** `787/787` tests passing · **Standalone Windows Binary:** `~15 MB` (`19` embedded `.sql`/`.json` assets)
 
 ---
 
@@ -42,9 +42,23 @@
 
 ## 2. MCP `stdio` Server & Multi-Surface Provisioning
 
-### A. Automated IDE Setup (`ctxfw init` / `ctxfw install`)
+### 0. Command Surface (`v4.3.0`)
 
-Running `ctxfw init` (or `ctxfw install`) automatically detects and updates MCP configurations across up to four environments:
+| Command | Purpose |
+| :--- | :--- |
+| `ctxfw pack <file> [root]` | AST context bundle (`--copy` opts in to the clipboard; `--stdout`, `--output`) |
+| `ctxfw scan <file \| ->` | Prompt-injection and hidden-Unicode screen (`--json`, `--sarif`, `--strip`) |
+| `ctxfw check spec \| diff \| ledger \| ci` | Spec sieve, free local diff gate, audit-chain verification, PR impact |
+| `ctxfw setup` | Wire MCP into IDEs (`--dry-run`, `--all`, `--claude`, `--global`, `--repo`) |
+| `ctxfw doctor` | Read-only diagnostics (`--json`) |
+| `ctxfw serve mcp \| proxy \| service` | Stdio MCP server, loopback proxy, background service |
+| `ctxfw stats audit \| benchmark \| report` | Local savings ledger and reports (roast banner off by default; enable with `ctxfw config`) |
+
+Legacy names (`init`, `install`, `mcp`, `proxy`, `service`, `ci`, `gate`, `spec`, `trace`, `audit`, `benchmark`, `report`) remain supported aliases. Plain `ctxfw <file>` still works as a shortcut for `ctxfw pack <file>`.
+
+### A. Automated IDE Setup (`ctxfw setup`; legacy `ctxfw init` / `ctxfw install`)
+
+Running `ctxfw setup` (preview first with `--dry-run`) automatically detects and updates MCP configurations across up to four environments:
 
 1. **Claude Code CLI:** `~/.claude.json`
 2. **Claude Desktop:**
@@ -58,13 +72,13 @@ Targeted invocations:
 
 ```bash
 # Configure Claude Code CLI & Claude Desktop
-ctxfw init --claude
+ctxfw setup --claude
 
 # Auto-detect all installed IDEs
-ctxfw init --global
+ctxfw setup --global
 
 # Initialize SPEC.axioms.md and git pre-commit verification hook in a repository
-ctxfw init --repo .
+ctxfw setup --repo .
 ```
 
 **Safety guarantees:**
@@ -92,7 +106,7 @@ ctxfw doctor
 ```
 
 Validates `8` core invariants in under 2 seconds:
-1. **Python Package & `sys.path`:** Confirms clean import and canonical `ctxfw` version (`4.2.1`).
+1. **Python Package & `sys.path`:** Confirms clean import and canonical `ctxfw` version (`4.3.0`).
 2. **MCP `stdio` Stream Isolation:** Asserts pure JSON-RPC 2.0 frames on `stdout` with diagnostic output isolated to `stderr`.
 3. **Global CLI Executable (`PATH`):** Verifies executable availability in `$PATH`.
 4. **Axiomatic Sieve Engine:** Verifies negative-invariant evaluation and `ACI >= 0.9000`.
@@ -105,9 +119,9 @@ Validates `8` core invariants in under 2 seconds:
 
 - **`prune_file`**: `path` (required), `depth` (`"full"`, `"interface"`, or `"nominal"`), `strip_docs` (boolean), `language` (`"python"`, `"typescript"`, `"javascript"`, `"go"`, `"java"`).
 - **`resolve_context_bundle`**: `target_file` (required `D0`), `project_root` (optional root for `D1`–`D3` dependency resolution).
-- **`evaluate_spec_axioms`**: `brief_text` (required markdown brief). Validates ≥ 5 negative invariants (`never` / `shall never`), bounded variables, finite-state transitions, and 4-class error taxonomy; returns `ACI` score and SHA-256 `manifest_hash`.
+- **`evaluate_spec_axioms`**: `brief_text` (required markdown brief). Validates ≥ 5 negative invariants (RFC 2119 forms such as `never`, `shall never`, `must not`, each with at least 4 words), bounded variables, finite-state transitions, and 4-class error taxonomy; returns `ACI` score and SHA-256 `manifest_hash`.
 - **`evaluate_patch`**: `diff_text` (required unified diff). Enforces `max_cyclomatic_delta` (default `10`), banned imports, zero `# type: ignore`, and functional verdict gates (`ALLOW_MERGE` / `REJECT_*`).
-- **`query_audit_ledger`**: `evaluation_id` (`EVL-...`) and/or `session_id` (`SES-...`). Verifies `TraceKit` hash chain integrity and inspects sealed ledger blocks under Gate `0d` confinement.
+- **`query_audit_ledger`**: `evaluation_id` (`EVL-...`), `session_id` (`SES-...`), or `latest: true` for the most recent verdict. Verifies `TraceKit` hash chain integrity and inspects sealed ledger blocks under Gate `0d` confinement.
 
 ---
 
@@ -117,17 +131,17 @@ For coding tools that communicate over HTTP REST instead of MCP `stdio` (Aider, 
 
 ```bash
 # Start proxy on default port 8765
-ctxfw proxy --host 127.0.0.1 --port 8765
+ctxfw serve proxy --host 127.0.0.1 --port 8765
 
 # Or forward to a custom upstream endpoint
-ctxfw proxy --port 8765 --upstream https://api.anthropic.com
+ctxfw serve proxy --port 8765 --upstream https://api.anthropic.com
 ```
 
 ### Client Environment Configuration
 
 ```bash
 # Anthropic SDK / Aider / Claude API clients
-export ANTHROPIC_BASE_URL="http://localhost:8765/v1"
+export ANTHROPIC_BASE_URL="http://localhost:8765"
 
 # OpenAI SDK / OpenCode / Continue.dev
 export OPENAI_BASE_URL="http://localhost:8765/v1"

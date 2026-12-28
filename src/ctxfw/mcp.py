@@ -4,16 +4,17 @@ src/ctxfw/mcp.py — Model Context Protocol (MCP) Server over stdio (v4.2.0)
 manifest_hash: 3e9a8cd3a47394da346736e20fe94bbab981f8df76aa35881452f8f064555cf1
 manifest_hash: 0823534213f7266f79184a2f24e71680fd24cb9c5971f58eab7c2dd124023a7c
 manifest_hash: e58711f27fcc24b86d00be174bced029f3ec73aab400897d6a7aa434782f335c
-manifest_hash_v41_dante: 4a446cfc7aa488cc2b193750e694b95f5b66d694387ecd5b66d2090c0303f6be
 manifest_hash_wave1a: 4b3c6d65f2aeffd4fcfd8ecf166c4983ef94b046d3c9b7fd5e391811d32a5d82
 manifest_hash_wave1b: ebbcd0d607fa09a71dda690ea76104d762b3f279cde258f64917421d39a249f4
 manifest_hash_wave2d1: ece9d70e52f09f3e80d8cadfd432c4b07a094ca40618ff12aa72a6f1cc92052a
 manifest_hash_wave2e1: b77d4295c196c37e848903d930d8d1a358fc9178b4dca90ba40fd28db264f37a
 manifest_hash_wave2e2: bc6e604a3faf8a75b3d6402b523047e481f35c0d62afca3056114337021196e0
 manifest_hash_v42: 57eb4cce57a5e01d7fcb3a8b23360658fea49d6025e0b22e9f9196731c1f7c84
+manifest_hash_mcp_init_v43: 4150f91d7b61ef2b423c4e19ca66f0f6c2c7fbdfc0fe1898909581781cd5ae77
 manifest_hash_v42_r2: cf0e30f7ed19bc43c700dc8f7d845c5f23011472fcd46d614602865b6be043d1
 manifest_hash_v422_burst_guard: f1329ba99a93db6abeaa6f185ce40327ce2260c53f29ef770477ff1bf22a2546
 manifest_hash_owasp_hardening_2026: ba986ce587710bf2028b112340c229f639fd2fbcb6be7751ac96b4dfe623ad19
+manifest_hash_ux_v43: 4ce67bc167260ac9647af6e541272502fc1588fa8b0e44924cd2bbf24d721fbc
 Exposes deterministic context pruning, topological bundle resolution,
 axiomatic spec evaluation, SWE-Gate patch verification, and audit ledger querying
 to AI agents (Cursor, Claude Code, Windsurf) using JSON-RPC 2.0.
@@ -399,7 +400,7 @@ class MCPServer:
             ),
             "query_audit_ledger": ParameterBindingGuard(
                 tool_name="query_audit_ledger",
-                allowed_keys=("evaluation_id", "session_id", "include_blocks", "max_blocks") + common_gov,
+                allowed_keys=("evaluation_id", "session_id", "latest", "include_blocks", "max_blocks") + common_gov,
             ),
         }
         for sg_tool in _SWEGATE_TOOLS:
@@ -1673,361 +1674,229 @@ class MCPServer:
             },
             "serverInfo": {
                 "name": self.SERVER_NAME,
-                "version": f"{__version__}",
+                "version": self.SERVER_VERSION,
             },
             "instructions": (
-                "Deterministic Context Firewall & Sovereign Pentad Verification Workflow:\n"
-                "1. Architectural Intake: Call `evaluate_spec_axioms` on architectural briefs to verify determinism and negative invariants (ACI >= 0.9000).\n"
-                "2. Context Assembly: Call `resolve_context_bundle` for multi-module topological dependency bundles (D0/D1/D2/D3) or `prune_file` for single-file AST interface extraction.\n"
-                "3. Pre-Merge Verification: Call `evaluate_patch` on unified git diffs to enforce cyclomatic complexity budgets, type-ignore bans, import restrictions, and functional test gates.\n"
-                "4. Forensic Audit Retrieval: Call `query_audit_ledger` to inspect persisted SWE-Gate evaluation records (`EVL-...`) or verify cryptographic SHA-256 hash-chained sessions (`SES-...`)."
+                "ctxfw workflow:\n"
+                "1. Before writing code, call `evaluate_spec_axioms` on the design brief (needs >= 5 negative invariants, bounded variables, an FSM, and an error taxonomy).\n"
+                "2. To read code, call `resolve_context_bundle` for a file plus its imports, or `prune_file` for a single dependency interface.\n"
+                "3. Before merging, call `evaluate_patch` with the unified diff (type-ignore bans, import bans, complexity budget).\n"
+                "4. To inspect past results, call `query_audit_ledger` with an `EVL-...` or `SES-...` id, or `latest: true`."
             ),
+        }
+
+    @staticmethod
+    def _tool_output_schema(content_desc: str) -> Dict[str, Any]:
+        """Compact shared outputSchema: MCP text content plus an isError flag."""
+        return {
+            "type": "object",
+            "properties": {
+                "content": {
+                    "type": "array",
+                    "description": content_desc,
+                    "items": {
+                        "type": "object",
+                        "properties": {"type": {"type": "string", "enum": ["text"]}, "text": {"type": "string"}},
+                        "required": ["type", "text"],
+                    },
+                },
+                "isError": {"type": "boolean", "description": "True when the call failed or was blocked"},
+            },
+            "required": ["content", "isError"],
         }
 
     def handle_tools_list(self, params: Dict[str, Any]) -> Dict[str, Any]:
         """Lists available context compacting, verification, and audit query tools."""
-        read_only_annotations = {
+        read_only = {
             "readOnlyHint": True,
             "destructiveHint": False,
             "idempotentHint": True,
             "openWorldHint": False,
         }
-        write_audit_annotations = {
+        write_audit = {
             "readOnlyHint": False,
             "destructiveHint": False,
             "idempotentHint": False,
             "openWorldHint": False,
         }
+        out = self._tool_output_schema
 
         return {
             "tools": [
                 {
                     "name": "prune_file",
                     "description": (
-                        "Extract semantic interfaces, types, pydantic models, sanitized raises, and signatures "
-                        "from a source file (`path`) at a given pruning `depth` ('full' retains full AST with sanitized raises, "
-                        "'interface' replaces procedural bodies with `...` stubs [default], or 'nominal' retains top-level symbol "
-                        "declarations only) and `language` ('python' [default], 'typescript', 'javascript', 'go', 'java'), "
-                        "optionally stripping docstrings (`strip_docs`, default false). Use this when you only need to inspect "
-                        "contracts or APIs of an individual dependency without ingesting raw implementation code; for multi-module "
-                        "dependency graphs, use `resolve_context_bundle` instead."
+                        "Return a source file's interface: signatures, types, docstrings and sanitized raises, with "
+                        "bodies replaced by `...`. Use for one dependency; for multi-file context use resolve_context_bundle."
                     ),
-                    "annotations": read_only_annotations,
+                    "annotations": dict(read_only),
                     "inputSchema": {
                         "type": "object",
                         "properties": {
-                            "path": {
-                                "type": "string",
-                                "description": "Absolute or relative path to the source file",
-                            },
+                            "path": {"type": "string", "description": "Path to the source file"},
                             "depth": {
                                 "type": "string",
-                                "description": "Pruning depth: 'full' (complete AST with sanitized raises), 'interface' (signatures, types, and '...' stubs; default), or 'nominal' (top-level symbol names only)",
+                                "enum": ["full", "interface", "nominal"],
                                 "default": "interface",
+                                "description": "full keeps all code; interface stubs bodies; nominal keeps top-level symbols",
                             },
-                            "strip_docs": {
-                                "type": "boolean",
-                                "description": "Whether to strip docstrings entirely",
-                                "default": False,
-                            },
+                            "strip_docs": {"type": "boolean", "default": False, "description": "Drop docstrings"},
                             "language": {
                                 "type": "string",
-                                "description": "Programming language (python, typescript, javascript, go, java)",
+                                "enum": ["python", "typescript", "javascript", "go", "java"],
                                 "default": "python",
                             },
                         },
                         "required": ["path"],
                     },
-                    "outputSchema": {
-                        "type": "object",
-                        "properties": {
-                            "content": {
-                                "type": "array",
-                                "description": "Semantic interface stubs extracted via in-memory Tree-Sitter AST",
-                                "items": {
-                                    "type": "object",
-                                    "properties": {
-                                        "type": {"type": "string", "enum": ["text"]},
-                                        "text": {"type": "string", "description": "Pruned source code with AST stubs"},
-                                    },
-                                    "required": ["type", "text"],
-                                },
-                            },
-                            "isError": {
-                                "type": "boolean",
-                                "description": "True if pruning encountered a fatal parsing or file resolution failure",
-                            },
-                        },
-                        "required": ["content", "isError"],
-                    },
+                    "outputSchema": out("Pruned source code with AST stubs"),
                 },
                 {
                     "name": "resolve_context_bundle",
                     "description": (
-                        "Calculate topological dependency graph distances (D0 full `target_file`, D1 interface stubs, "
-                        "D2 nominal symbols) within `project_root` (defaults to `target_file`'s parent directory) and compile "
-                        "a token-pruned Markdown context bundle, with optional reactive degradation via `breaker_state` "
-                        "('CLOSED', 'TRIPPED' strips D2+ modules, or 'HALTED' compacts D1 to nominal stubs) and `session_id` "
-                        "('SES-...' linked to TokenCast budget tracking). Use this as your primary context builder before editing "
-                        "a file in a multi-module project; for inspecting isolated files, use `prune_file` instead."
+                        "Build a token-pruned Markdown bundle for `target_file`: the file in full (D0), direct imports "
+                        "as stubs (D1), transitive imports as symbols (D2/D3). Use before editing in a multi-module project."
                     ),
-                    "annotations": read_only_annotations,
+                    "annotations": dict(read_only),
                     "inputSchema": {
                         "type": "object",
                         "properties": {
-                            "target_file": {
-                                "type": "string",
-                                "description": "Path to the active target file in editing (D0)",
-                            },
-                            "project_root": {
-                                "type": "string",
-                                "description": "Root directory of the project. Defaults to target file's directory.",
-                            },
+                            "target_file": {"type": "string", "description": "File being edited"},
+                            "project_root": {"type": "string", "description": "Defaults to the file's directory"},
                             "breaker_state": {
                                 "type": "string",
-                                "description": "Optional circuit breaker state (CLOSED, TRIPPED, HALTED) or decision kind",
+                                "enum": ["CLOSED", "TRIPPED", "HALTED"],
+                                "description": "Budget state: TRIPPED collapses D2+, HALTED stops",
                             },
-                            "session_id": {
-                                "type": "string",
-                                "description": "Session identifier (SES-...) to connect with TokenCast budget tracking",
-                            },
+                            "session_id": {"type": "string", "description": "SES-... for budget tracking"},
                         },
                         "required": ["target_file"],
                     },
-                    "outputSchema": {
-                        "type": "object",
-                        "properties": {
-                            "content": {
-                                "type": "array",
-                                "description": "Compiled topological Markdown prompt context bundle",
-                                "items": {
-                                    "type": "object",
-                                    "properties": {
-                                        "type": {"type": "string", "enum": ["text"]},
-                                        "text": {"type": "string", "description": "Token-optimized Markdown context bundle"},
-                                    },
-                                    "required": ["type", "text"],
-                                },
-                            },
-                            "isError": {
-                                "type": "boolean",
-                                "description": "True if dependency resolution or file traversal failed",
-                            },
-                        },
-                        "required": ["content", "isError"],
-                    },
+                    "outputSchema": out("Markdown context bundle"),
                 },
                 {
                     "name": "evaluate_spec_axioms",
                     "description": (
-                        "Evaluate an architectural specification brief (`brief_text`) against formal determinism rules, "
-                        "requiring at least 5 explicit negative invariants ('never' or 'shall never'), bounded variable domains, "
-                        "deterministic finite-state machine (FSM) transitions, and a 4-class error taxonomy to reach `VERIFIED` "
-                        "status (`aci_score >= 0.9000` and SHA-256 `manifest_hash`; otherwise `QUARANTINED` with remediation notes). "
-                        "Use this during intake or planning phases before writing code; for verifying unified git diff patches, "
-                        "use `evaluate_patch` instead."
+                        "Check a design brief (`brief_text`) for determinism: >= 5 negative invariants (never / shall "
+                        "never), bounded variables, FSM transitions, an error taxonomy. Returns aci_score, status "
+                        "(VERIFIED needs >= 0.9), clauses, notes and a SHA-256 manifest_hash. Use before writing code."
                     ),
-                    "annotations": read_only_annotations,
+                    "annotations": dict(read_only),
                     "inputSchema": {
                         "type": "object",
                         "properties": {
-                            "brief_text": {
-                                "type": "string",
-                                "description": "Markdown content of the architectural intake brief to evaluate (must include negative invariants with 'never'/'shall never', variable bounds, FSM transitions, and error taxonomy)",
-                            },
+                            "brief_text": {"type": "string", "description": "Markdown brief"},
                         },
                         "required": ["brief_text"],
                     },
-                    "outputSchema": {
-                        "type": "object",
-                        "properties": {
-                            "content": {
-                                "type": "array",
-                                "description": "JSON-serialized architectural determinism verification report",
-                                "items": {
-                                    "type": "object",
-                                    "properties": {
-                                        "type": {"type": "string", "enum": ["text"]},
-                                        "text": {
-                                            "type": "string",
-                                            "description": "JSON report containing aci_score, negative_invariants_count, extracted_never_clauses, status, remediation_notes, and manifest_hash",
-                                        },
-                                    },
-                                    "required": ["type", "text"],
-                                },
-                            },
-                            "isError": {
-                                "type": "boolean",
-                                "description": "True if brief specification evaluation encountered an unhandled error",
-                            },
-                        },
-                        "required": ["content", "isError"],
-                    },
+                    "outputSchema": out("JSON report with aci_score, status, manifest_hash"),
                 },
                 {
                     "name": "evaluate_patch",
                     "description": (
-                        "Verify a unified git diff patch (`diff_text`, with optional `commit_sha`, `author_kind` 'AGENT'|'HUMAN', "
-                        "`pr_id`, `diff_size_bytes`, `repo_name`, and `repo_id`) against SWE-Gate architectural constraints "
-                        "(`max_cyclomatic_delta` default 10, `forbid_type_ignores` default true, `disallowed_import_modules`) and "
-                        "functional test results (`tests_passed` default 1, `tests_failed` default 0, `functional_verdict` "
-                        "'PASSED'|'FAILED') before allowing merge. Appends immutable audit records (`EVL-...`) in SweGateStore "
-                        "and seals cryptographic blocks in TraceKitStore; use `query_audit_ledger` to retrieve or verify persisted records."
+                        "Verify a unified diff (`diff_text`): no type-ignore comments, banned imports, a cyclomatic "
+                        "budget, reported test results. Returns ALLOW_MERGE or a rejection and records an EVL-... audit "
+                        "entry. Static checks cover Python files only."
                     ),
-                    "annotations": write_audit_annotations,
+                    "annotations": dict(write_audit),
                     "inputSchema": {
                         "type": "object",
                         "properties": {
-                            "diff_text": {
-                                "type": "string",
-                                "description": "Unified diff text of the candidate patch",
-                            },
-                            "commit_sha": {
-                                "type": "string",
-                                "description": "40-character lowercase hex commit SHA",
-                            },
-                            "author_kind": {
-                                "type": "string",
-                                "description": "Patch author kind: 'AGENT' or 'HUMAN'",
-                                "default": "AGENT",
-                            },
-                            "pr_id": {
-                                "type": "integer",
-                                "description": "Pull request identifier (>= 1)",
-                                "default": 1,
-                            },
-                            "diff_size_bytes": {
-                                "type": "integer",
-                                "description": "Exact UTF-8 byte length of diff_text",
-                            },
-                            "tests_passed": {
-                                "type": "integer",
-                                "description": "Count of passing functional tests",
-                                "default": 1,
-                            },
-                            "tests_failed": {
-                                "type": "integer",
-                                "description": "Count of failing functional tests",
-                                "default": 0,
-                            },
-                            "functional_verdict": {
-                                "type": "string",
-                                "description": "Functional test suite verdict: 'PASSED' or 'FAILED'",
-                            },
-                            "max_cyclomatic_delta": {
-                                "type": "integer",
-                                "description": "Maximum allowed cyclomatic complexity delta",
-                                "default": 10,
-                            },
-                            "forbid_type_ignores": {
-                                "type": "boolean",
-                                "description": "Whether introducing '# type: ignore' is forbidden",
-                                "default": True,
-                            },
+                            "diff_text": {"type": "string", "description": "Unified diff"},
+                            "commit_sha": {"type": "string", "description": "40-char lowercase hex commit SHA"},
+                            "author_kind": {"type": "string", "enum": ["AGENT", "HUMAN"], "default": "AGENT"},
+                            "pr_id": {"type": "integer", "minimum": 1, "default": 1},
+                            "tests_passed": {"type": "integer", "minimum": 0, "default": 1},
+                            "tests_failed": {"type": "integer", "minimum": 0, "default": 0},
+                            "functional_verdict": {"type": "string", "enum": ["PASSED", "FAILED"]},
+                            "max_cyclomatic_delta": {"type": "integer", "default": 10},
+                            "forbid_type_ignores": {"type": "boolean", "default": True},
                             "disallowed_import_modules": {
                                 "type": "array",
                                 "items": {"type": "string"},
-                                "description": "List of banned module names that the patch must not import",
+                                "description": "Banned imports",
                             },
-                            "repo_name": {
-                                "type": "string",
-                                "description": "Repository name (e.g. 'heuristico/ctxfw')",
-                                "default": "heuristico/ctxfw",
-                            },
-                            "repo_id": {
-                                "type": "string",
-                                "description": "Optional repository identifier (REPO-...)",
-                            },
+                            "repo_name": {"type": "string", "description": "Defaults to the workspace name"},
+                            "repo_id": {"type": "string", "description": "REPO-..."},
                         },
                         "required": ["diff_text"],
                     },
-                    "outputSchema": {
-                        "type": "object",
-                        "properties": {
-                            "content": {
-                                "type": "array",
-                                "description": "JSON-serialized SWE-Gate verification report or rejection message",
-                                "items": {
-                                    "type": "object",
-                                    "properties": {
-                                        "type": {"type": "string", "enum": ["text"]},
-                                        "text": {
-                                            "type": "string",
-                                            "description": "SWE-Gate audit report or rejection details",
-                                        },
-                                    },
-                                    "required": ["type", "text"],
-                                },
-                            },
-                            "isError": {
-                                "type": "boolean",
-                                "description": "True if the patch was rejected by SWE-Gate or failed validation",
-                            },
-                        },
-                        "required": ["content", "isError"],
-                    },
+                    "outputSchema": out("SWE-Gate audit report or rejection details"),
                 },
                 {
                     "name": "query_audit_ledger",
                     "description": (
-                        "Retrieve persisted SWE-Gate patch evaluation records and violation findings by `evaluation_id` "
-                        "(`EVL-<16 lowercase hex chars>`), or verify cryptographic SHA-256 hash-chained audit sessions in "
-                        "TraceKitStore by `session_id` (`SES-...`) with optional block pagination (`include_blocks` default true, "
-                        "`max_blocks` 1..256 default 50); at least one of `evaluation_id` or `session_id` must be provided. "
-                        "Use this for forensic inspection and compliance verification after running `evaluate_patch` or context tools."
+                        "Read audit records: a SWE-Gate evaluation (`evaluation_id`, EVL-<16 hex>) and/or a hash-chained "
+                        "TraceKit session (`session_id`, SES-...) with integrity check. `latest: true` returns the "
+                        "newest. Read-only."
                     ),
-                    "annotations": read_only_annotations,
+                    "annotations": dict(read_only),
                     "inputSchema": {
                         "type": "object",
                         "properties": {
-                            "evaluation_id": {
-                                "type": "string",
-                                "description": "SWE-Gate evaluation identifier (`EVL-<16 lowercase hex chars>`) returned by `evaluate_patch`",
-                            },
-                            "session_id": {
-                                "type": "string",
-                                "description": "TraceKit session identifier (`SES-...`) to verify SHA-256 hash chain integrity and inspect blocks",
-                            },
-                            "include_blocks": {
-                                "type": "boolean",
-                                "description": "Whether to include individual hash-chained audit block records when querying `session_id`",
-                                "default": True,
-                            },
-                            "max_blocks": {
-                                "type": "integer",
-                                "description": "Maximum number of audit blocks to return when `include_blocks` is true (1 to 256)",
-                                "default": 50,
-                            },
+                            "evaluation_id": {"type": "string", "description": "EVL-<16 hex>"},
+                            "session_id": {"type": "string", "description": "SES-..."},
+                            "latest": {"type": "boolean", "default": False, "description": "Newest records"},
+                            "include_blocks": {"type": "boolean", "default": True},
+                            "max_blocks": {"type": "integer", "minimum": 1, "maximum": 256, "default": 50},
                         },
                     },
-                    "outputSchema": {
-                        "type": "object",
-                        "properties": {
-                            "content": {
-                                "type": "array",
-                                "description": "JSON-serialized audit ledger query and cryptographic chain verification report",
-                                "items": {
-                                    "type": "object",
-                                    "properties": {
-                                        "type": {"type": "string", "enum": ["text"]},
-                                        "text": {
-                                            "type": "string",
-                                            "description": "JSON report containing swegate_evaluation (with violations) and/or tracekit_session verification details",
-                                        },
-                                    },
-                                    "required": ["type", "text"],
-                                },
-                            },
-                            "isError": {
-                                "type": "boolean",
-                                "description": "True if neither identifier was provided, parameters failed validation, or no matching audit record was found",
-                            },
-                        },
-                        "required": ["content", "isError"],
-                    },
+                    "outputSchema": out("JSON with swegate_evaluation / tracekit_session"),
                 },
             ]
         }
+
+    @staticmethod
+    def _default_repo_name() -> str:
+        """Workspace-derived repository name for audit records (never a hardcoded project name)."""
+        try:
+            from ctxfw.storage.cache import resolve_project_identity
+
+            _, name = resolve_project_identity(Path.cwd())
+            return name if name and name != "global" else "workspace"
+        except Exception:
+            return "workspace"
+
+    @staticmethod
+    def _validation_error(message: str) -> Dict[str, Any]:
+        return {"content": [{"type": "text", "text": message}], "isError": True}
+
+    @staticmethod
+    def _validate_prune_args(arguments: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Reject unknown depth/language instead of silently falling back to defaults."""
+        depth_val = arguments.get("depth", "interface")
+        if not isinstance(depth_val, str) or depth_val.lower() not in PruningDepth._value2member_map_:
+            valid = ", ".join(sorted(PruningDepth._value2member_map_))
+            return MCPServer._validation_error(f"VALIDATION_ERROR: Invalid 'depth' {depth_val!r}. Valid values: {valid}.")
+        lang_val = arguments.get("language", "python")
+        if not isinstance(lang_val, str) or lang_val.lower() not in SupportedLanguage._value2member_map_:
+            valid = ", ".join(sorted(SupportedLanguage._value2member_map_))
+            return MCPServer._validation_error(f"VALIDATION_ERROR: Invalid 'language' {lang_val!r}. Valid values: {valid}.")
+        return None
+
+    def _resolve_latest_audit_ids(self) -> Tuple[Optional[str], Optional[str]]:
+        """Most recent SWE-Gate evaluation id and TraceKit session id (either may be None)."""
+        latest_eval: Optional[str] = None
+        latest_session: Optional[str] = None
+        try:
+            sg_store = self._get_swegate_store()
+            with sg_store._lock:
+                row = sg_store.connection.execute(
+                    "SELECT evaluation_id FROM swe_gate_patch_evaluations ORDER BY created_at DESC, rowid DESC LIMIT 1"
+                ).fetchone()
+            latest_eval = row[0] if row else None
+        except Exception:
+            latest_eval = None
+        try:
+            tk_store = self._get_tracekit_store()
+            with tk_store._lock:
+                row = tk_store._conn.execute(
+                    "SELECT session_id FROM tracekit_sessions ORDER BY created_at DESC, rowid DESC LIMIT 1"
+                ).fetchone()
+            latest_session = row[0] if row else None
+        except Exception:
+            latest_session = None
+        return latest_eval, latest_session
 
     def _enforce_swegate_patch(
         self,
@@ -2066,7 +1935,8 @@ class MCPServer:
             diff_text = arguments.get("diff")
 
         swegate_store = self._get_swegate_store()
-        raw_repo_name = arguments.get("repo_name", "heuristico/ctxfw")
+        default_repo_name = self._default_repo_name()
+        raw_repo_name = arguments.get("repo_name", default_repo_name)
         if isinstance(raw_repo_name, str):
             clean_repo_name = (
                 raw_repo_name.encode("utf-8", errors="replace")
@@ -2075,7 +1945,7 @@ class MCPServer:
             )
         else:
             clean_repo_name = ""
-        repo_name = clean_repo_name if clean_repo_name else "heuristico/ctxfw"
+        repo_name = clean_repo_name if clean_repo_name else default_repo_name
         raw_repo_id = arguments.get("repo_id") or self._swegate_repo_id
         valid_repo_id = (
             raw_repo_id
@@ -2089,7 +1959,7 @@ class MCPServer:
                 repo_id=valid_repo_id,
             )
         except (sqlite3.Error, ValueError, TypeError):
-            resolved_repo_id = swegate_store.register_repository("heuristico/ctxfw")
+            resolved_repo_id = swegate_store.register_repository(default_repo_name)
 
         meta: Any = None
         try:
@@ -2536,12 +2406,41 @@ class MCPServer:
             not isinstance(raw_session_id, str) or bool(raw_session_id.strip())
         )
 
+        raw_latest = arguments.get("latest", False)
+        if not isinstance(raw_latest, bool):
+            return self._validation_error("VALIDATION_ERROR: Parameter 'latest' must be a boolean.")
+
+        if not has_eval and not has_session and raw_latest:
+            latest_eval, latest_session = self._resolve_latest_audit_ids()
+            if latest_eval:
+                raw_eval_id, has_eval = latest_eval, True
+            if latest_session:
+                raw_session_id, has_session = latest_session, True
+            if not has_eval and not has_session:
+                return {
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": json.dumps(
+                                {
+                                    "status": "NOT_FOUND",
+                                    "swegate_evaluation": None,
+                                    "tracekit_session": None,
+                                    "missing": ["latest (both ledgers are empty)"],
+                                },
+                                indent=2,
+                            ),
+                        }
+                    ],
+                    "isError": True,
+                }
+
         if not has_eval and not has_session:
             return {
                 "content": [
                     {
                         "type": "text",
-                        "text": "VALIDATION_ERROR: At least one of 'evaluation_id' or 'session_id' must be provided.",
+                        "text": "VALIDATION_ERROR: At least one of 'evaluation_id' or 'session_id' must be provided (or set latest=true).",
                     }
                 ],
                 "isError": True,
@@ -2821,7 +2720,7 @@ class MCPServer:
             return ToolResult(cap_block)
 
         if tool_name == "query_audit_ledger":
-            return ToolResult(self._handle_query_audit_ledger(arguments))
+            return self._with_session(ToolResult(self._handle_query_audit_ledger(arguments)), session_id)
 
         # 0b. Proactive Agent Assurance Gate (PASAC PEP Allow(a) & Hazard Containment :: #18)
         pasac_block = self._evaluate_pasac_pre_execution(
@@ -3047,6 +2946,9 @@ class MCPServer:
                     result["patchApplied"] = False
 
             elif tool_name == "prune_file":
+                prune_arg_error = self._validate_prune_args(arguments)
+                if prune_arg_error is not None:
+                    return ToolResult(prune_arg_error)
                 if any(k in arguments for k in ("diff_text", "patch_diff", "diff")):
                     gate_res = self._enforce_swegate_patch(
                         tool_name=tool_name,
@@ -3061,14 +2963,14 @@ class MCPServer:
                 file_path_str = arguments.get("path")
                 if not file_path_str:
                     result = {
-                        "content": [{"type": "text", "text": "Parameter 'path' is required."}],
+                        "content": [{"type": "text", "text": "Parameter 'path' is required: pass the file path to prune."}],
                         "isError": True,
                     }
                 else:
                     file_path = Path(file_path_str).resolve()
                     if not file_path.is_file():
                         result = {
-                            "content": [{"type": "text", "text": f"File not found: {file_path}"}],
+                            "content": [{"type": "text", "text": f"File not found: {file_path}. Pass an existing file path (absolute, or relative to the server working directory)."}],
                             "isError": True,
                         }
                     else:
@@ -3156,14 +3058,14 @@ class MCPServer:
                 target_file_str = arguments.get("target_file")
                 if not target_file_str:
                     result = {
-                        "content": [{"type": "text", "text": "Parameter 'target_file' is required."}],
+                        "content": [{"type": "text", "text": "Parameter 'target_file' is required: pass the path of the file being edited."}],
                         "isError": True,
                     }
                 else:
                     target_file = Path(target_file_str).resolve()
                     if not target_file.is_file():
                         result = {
-                            "content": [{"type": "text", "text": f"Target file not found: {target_file}"}],
+                            "content": [{"type": "text", "text": f"Target file not found: {target_file}. Pass an existing file path (absolute, or relative to the server working directory)."}],
                             "isError": True,
                         }
                     else:
@@ -3321,6 +3223,7 @@ class MCPServer:
                         "status": res.status,
                         "remediation_notes": res.remediation_notes,
                         "manifest_hash": res.manifest_hash,
+                        "spec_content_sha256": res.spec_content_sha256,
                     }
                     result = {
                         "content": [{"type": "text", "text": json.dumps(payload, indent=2)}],
@@ -3358,7 +3261,15 @@ class MCPServer:
             session_id=session_id,
             result=result,
         )
-        return ToolResult(result)
+        return self._with_session(ToolResult(result), session_id)
+
+    @staticmethod
+    def _with_session(tool_result: "ToolResult", session_id: Any) -> "ToolResult":
+        """Expose the active session id in structuredContent (outputSchema stays content + isError)."""
+        structured = tool_result.get("structuredContent")
+        if session_id and isinstance(structured, dict):
+            structured["session_id"] = str(session_id)
+        return tool_result
 
     def _record_security_policy_violation(
         self,

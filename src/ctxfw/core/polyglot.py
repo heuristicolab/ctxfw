@@ -1,3 +1,4 @@
+# manifest_hash_ux_v43: 4ce67bc167260ac9647af6e541272502fc1588fa8b0e44924cd2bbf24d721fbc
 """
 src/ctxfw/core/polyglot.py — Concrete Syntax Tree (CST) Polyglot Pruning Engine (v3.4.0)
 manifest_hash: b90e57b4c60302ff676f552fec3ce7dedaf327caca4854c9a10173b397fd68d5
@@ -14,7 +15,7 @@ from ctxfw.core.contracts import SupportedLanguage
 
 
 class TreeSitterContextPruner:
-    """Motor políglota de slicing basado en Tree-sitter CST."""
+    """Polyglot slicing engine based on the Tree-sitter CST."""
 
     _parsers: Dict[str, object] = {}
     _invalidation_epoch: int = 0
@@ -39,7 +40,8 @@ class TreeSitterContextPruner:
             import tree_sitter as ts
         except ImportError as e:
             raise RuntimeError(
-                f"Tree-sitter no está instalado. Para podado políglota instale 'tree-sitter': {e}"
+                'Tree-sitter is not installed. Install the optional polyglot grammars with: '
+                f'pip install "ctxfw[polyglot]" ({e})'
             ) from e
 
         ts_lang = None
@@ -76,8 +78,8 @@ class TreeSitterContextPruner:
 
         if ts_lang is None:
             raise RuntimeError(
-                f"Gramática de Tree-sitter para '{lang_key}' no disponible. "
-                f"Instale 'tree-sitter-{lang_key}' o 'tree-sitter-languages'."
+                f"Tree-sitter grammar for '{lang_key}' is not installed. "
+                'Run: pip install "ctxfw[polyglot]"'
             )
 
         parser = ts.Parser(ts_lang)
@@ -169,7 +171,7 @@ class TreeSitterContextPruner:
             stub_bytes = b"{ throw new UnsupportedOperationException(); }" if depth == "interface" else b"{}"
             cls._collect_java_replacements(tree.root_node, replacements, stub_bytes, depth)
         else:
-            raise ValueError(f"Lenguaje políglota no soportado: {language}")
+            raise ValueError(f"Unsupported polyglot language: {language}")
 
         # Reverse sorting to maintain correct byte offsets during in-place substitution
         buf = bytearray(source_bytes)

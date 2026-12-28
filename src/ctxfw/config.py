@@ -1,3 +1,4 @@
+# manifest_hash_ux_v43: 4ce67bc167260ac9647af6e541272502fc1588fa8b0e44924cd2bbf24d721fbc
 """
 src/ctxfw/config.py — Dynamic Configuration Engine (v4.1.1)
 manifest_hash: 0dd507acac7dc966a16fa69ccffcb7a51797ce899ca6edab88837448ad38d415
@@ -47,8 +48,8 @@ class FinOpsConfigDTO(BaseModel):
     input_price_per_m: float = Field(default=3.0, ge=0.01, le=500.0, description="Input price in USD per 1M tokens")
     output_price_per_m: float = Field(default=15.0, ge=0.01, le=1000.0, description="Output price in USD per 1M tokens")
     compounding_factor: float = Field(default=4.2, ge=1.0, le=20.0, description="Multi-turn session compounding multiplier (1.0 to 20.0)")
-    roast: bool = Field(default=True, description="Master toggle for FinOps terminal roast humor")
-    roast_level: RoastLevel = Field(default=RoastLevel.CYNICAL, description="Roast intensity: cynical, sober, or off")
+    roast: bool = Field(default=False, description="Master toggle for opt-in FinOps terminal commentary (off by default)")
+    roast_level: RoastLevel = Field(default=RoastLevel.OFF, description="Commentary intensity: cynical, sober, or off (default off)")
 
 
 class AppConfigDTO(BaseModel):
@@ -129,7 +130,7 @@ def load_depth_config(
         if cand.is_file():
             try:
                 if cand.stat().st_size > 1048576:
-                    sys.stderr.write(f"[ctxfw] Warning: {cand} exceeds 1 MB limit. Ignoring.\\n")
+                    sys.stderr.write(f"[ctxfw] Warning: {cand} exceeds 1 MB limit. Ignoring.\n")
                     break
                 content = cand.read_text(encoding="utf-8")
                 parsed = json.loads(content)
@@ -138,7 +139,7 @@ def load_depth_config(
                     raw_cfg.update(clean_dict)
                     break
             except Exception as e:
-                sys.stderr.write(f"[ctxfw] Warning: failed to parse config at {cand} ({e}). Falling back.\\n")
+                sys.stderr.write(f"[ctxfw] Warning: failed to parse config at {cand} ({e}). Falling back.\n")
                 break
 
     # Fast-path for default canonical environment (zero disk overhead)
@@ -158,14 +159,14 @@ def load_depth_config(
             m_val = int(raw_cfg["max_depth"])
             if m_val < 0 or m_val > 3:
                 sys.stderr.write(
-                    f"[ctxfw] Warning: max_depth={m_val} in config exceeds ceiling [0, 3]. Clamping to D2.\\n"
+                    f"[ctxfw] Warning: max_depth={m_val} in config exceeds ceiling [0, 3]. Clamping to D2.\n"
                 )
                 raw_cfg["max_depth"] = ContextDepthLevel.TRANSITIVE_NOMINAL
             else:
                 raw_cfg["max_depth"] = ContextDepthLevel(m_val)
         except (ValueError, TypeError):
             sys.stderr.write(
-                "[ctxfw] Warning: max_depth in config is malformed. Clamping to D2.\\n"
+                "[ctxfw] Warning: max_depth in config is malformed. Clamping to D2.\n"
             )
             raw_cfg["max_depth"] = ContextDepthLevel.TRANSITIVE_NOMINAL
 
@@ -178,12 +179,12 @@ def load_depth_config(
                 raw_cfg["max_depth"] = ContextDepthLevel(depth_int)
             else:
                 sys.stderr.write(
-                    f"[ctxfw] Warning: CTXFW_DEPTH={depth_int} exceeds ceiling [0, 3]. Falling back to D2.\\n"
+                    f"[ctxfw] Warning: CTXFW_DEPTH={depth_int} exceeds ceiling [0, 3]. Falling back to D2.\n"
                 )
                 raw_cfg["max_depth"] = ContextDepthLevel.TRANSITIVE_NOMINAL
         except (ValueError, TypeError):
             sys.stderr.write(
-                f"[ctxfw] Warning: CTXFW_DEPTH='{val}' is malformed. Falling back to D2.\\n"
+                f"[ctxfw] Warning: CTXFW_DEPTH='{val}' is malformed. Falling back to D2.\n"
             )
             raw_cfg["max_depth"] = ContextDepthLevel.TRANSITIVE_NOMINAL
 
@@ -215,7 +216,7 @@ def load_depth_config(
     try:
         return CtxfwConfigDTO.model_validate(raw_cfg)
     except ValidationError as e:
-        sys.stderr.write(f"[ctxfw] Warning: invalid depth configuration schema ({e}). Using defaults.\\n")
+        sys.stderr.write(f"[ctxfw] Warning: invalid depth configuration schema ({e}). Using defaults.\n")
         return CtxfwConfigDTO()
 
 

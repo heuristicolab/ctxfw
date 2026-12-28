@@ -2,6 +2,40 @@
 
 All notable changes to `ctxfw` are documented in this file. The project adheres to semantic versioning (`MAJOR.MINOR.PATCH`).
 
+## [4.3.0] - 2026-12-28
+
+Full release notes: [`docs/RELEASE_NOTES_v4.3.0.md`](docs/RELEASE_NOTES_v4.3.0.md)
+
+### Added
+- Seven-command CLI (`pack`, `scan`, `check`, `setup`, `doctor`, `serve`, `stats`) plus `config` and `license`; all previous command names remain as aliases.
+- `ctxfw scan` (file or stdin): prompt-injection, role-override, and hidden-Unicode screening with `--json`, `--sarif` (SARIF 2.1.0), and `--strip`.
+- `--json` on `doctor`, `check ledger`, and report commands; `--sarif` on `scan`, `check spec`, and `check diff`.
+- `ctxfw setup --dry-run`, `--all`, and `detect_only` previews; foreign pre-commit hooks are backed up before being replaced.
+- `query_audit_ledger` accepts `latest: true`; `evaluate_patch` and friends return `session_id` in `structuredContent`.
+- Spec sieve reports `spec_content_sha256` and a four-row scorecard.
+
+### Changed
+- `ctxfw pack` no longer overwrites the clipboard by default (`--copy` opts in), auto-detects the project root (never `$HOME` or an ancestor), and picks Markdown fence languages by file extension.
+- `ctxfw gate` / `ctxfw check diff` is a free local gate in static-only mode unless test results are supplied; only `--github-summary` and `--team-merge` require a Team license (`$249 USD/month`).
+- License revocation checks are offline by default (`CTXFW_ONLINE_REVOCATION_CHECK=1` opts in).
+- `ctxfw doctor` is read-only and no longer writes a synthetic session; roast banners are off by default and honor `NO_COLOR` and non-TTY output.
+- MCP `tools/list` payload slimmed below 6.5 KB with annotations, `outputSchema`, and enum bounds; `prune_file` rejects unknown `depth` / `language` values.
+- Proxy guidance: `ANTHROPIC_BASE_URL="http://localhost:8765"` (no `/v1` suffix); optional proxy dependencies are imported lazily; default port `8765` everywhere.
+- Dashboard is fully offline (no external fonts, English UI); installer banners and agent directives are in English.
+
+### Fixed
+- Windows service health check no longer needs `httpx`; Linux `systemd` uninstall implemented; macOS `launchd` reports an explicit unsupported message.
+- `action.yml` diff-range quoting and `--diff` wiring; pinned `ctxfw-version` to `4.3.0`.
+- `install.sh` no longer posts lead data and backs up Claude config before mutation.
+
+### Security
+- Spec sieve rejects keyword stuffing: negatives must be real sentences, and bounds, FSM, error taxonomy, and proof sections need evidence, not keywords.
+- `ctxfw check ledger` fails closed on a missing or mismatched `.tracekit.anchor`.
+- Release attestation `manifest_hash: 4ce67bc167260ac9647af6e541272502fc1588fa8b0e44924cd2bbf24d721fbc`; OWASP hardening hashes preserved.
+
+### Verification
+- Offline suite: `787/787` tests passing (`tests/test_ux_overhaul_v43.py` adds the contract tests for this release).
+
 ## [4.2.3] - 2026-12-02
 
 Full release notes: [`docs/RELEASE_NOTES_v4.2.3.md`](docs/RELEASE_NOTES_v4.2.3.md)

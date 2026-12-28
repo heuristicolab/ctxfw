@@ -257,8 +257,9 @@ def test_dashboard_endpoint_html_render(test_client: TestClient):
     assert resp.status_code == 200
     assert "text/html" in resp.headers["content-type"]
     content = resp.text
-    assert "Centro de Mando FinOps" in content
-    assert "Exportar CSV" in content
-    assert "Exportar JSON" in content
-    assert "JetBrains Mono" in content
+    assert "Token Savings Command Center" in content
+    assert "Export CSV" in content
+    assert "Export JSON" in content
+    assert "fonts.googleapis.com" not in content
+    assert "fonts.gstatic.com" not in content
     assert "/api/telemetry/stats" in content

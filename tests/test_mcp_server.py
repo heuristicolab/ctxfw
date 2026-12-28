@@ -1,5 +1,6 @@
 # manifest_hash: bcbfd27bbd8abd674d8b6345c5e0977bbc4897b1b946ed9e5851ba96746f738d
 # legacy_manifest_hash: e58711f27fcc24b86d00be174bced029f3ec73aab400897d6a7aa434782f335c
+# manifest_hash_mcp_init_v43: 4150f91d7b61ef2b423c4e19ca66f0f6c2c7fbdfc0fe1898909581781cd5ae77
 """
 tests/test_mcp_server.py — Comprehensive Test Suite for MCP Server over stdio (v4.1.1)
 manifest_hash: bcbfd27bbd8abd674d8b6345c5e0977bbc4897b1b946ed9e5851ba96746f738d
@@ -666,5 +667,33 @@ def test_multihop_ipi_via_sara_stripped_prune_file_blocks_apply_patch(tmp_path: 
         cache.close()
 
 
+def test_handle_initialize_uses_subclass_server_version_and_preserves_guard_server_id(tmp_path: Path):
+    """serverInfo must come from SERVER_NAME / SERVER_VERSION while the MCP Guard id stays core-version based."""
+    import ctxfw
 
+    base_cache = LocalSemanticCache(str(tmp_path / "base.db"))
+    base = MCPServer(cache=base_cache)
 
+    class EnterpriseLikeServer(MCPServer):
+        SERVER_NAME = "context-firewall-enterprise-mcp"
+        SERVER_VERSION = f"1.0.2+ctxfw-{ctxfw.__version__}"
+
+    sub_cache = LocalSemanticCache(str(tmp_path / "sub.db"))
+    sub = EnterpriseLikeServer(cache=sub_cache)
+    try:
+        assert base.handle_initialize({})["serverInfo"] == {
+            "name": "context-firewall-mcp",
+            "version": ctxfw.__version__,
+        }
+        assert base._get_guard_server_id() == f"ctxfw-mcp-{ctxfw.__version__}"
+
+        assert sub.handle_initialize({})["serverInfo"] == {
+            "name": "context-firewall-enterprise-mcp",
+            "version": f"1.0.2+ctxfw-{ctxfw.__version__}",
+        }
+        assert sub._get_guard_server_id() == f"ctxfw-mcp-{ctxfw.__version__}"
+    finally:
+        sub.close()
+        base.close()
+        sub_cache.close()
+        base_cache.close()

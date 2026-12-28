@@ -74,7 +74,8 @@ def test_health_check_endpoint(client: TestClient):
     assert resp.status_code == 200
     data = resp.json()
     assert data["status"] == "healthy"
-    assert data["version"] == "3.3.0"
+    from ctxfw import __version__
+    assert data["version"] == __version__
     assert data["service"] == "context-firewall-proxy"
     assert data["fail_open_policy"] is True
     assert "cache_entries" in data

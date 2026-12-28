@@ -1,3 +1,4 @@
+# manifest_hash_ux_v43: 4ce67bc167260ac9647af6e541272502fc1588fa8b0e44924cd2bbf24d721fbc
 """
 src/ctxfw/cli/commands/benchmark.py — Native Empirical Benchmark & FinOps Profiler Subcommand
 Axiom Manifest Hash: a403b7072c7ea6b37a804db8feec61058e552d2bb3240390098f9c747867d924
@@ -19,6 +20,32 @@ MODEL_PRICING_1M = {
     "custom": 3.00,
 }
 
+def _pricing_table() -> dict:
+    """Legacy aliases plus every model in the bundled pricing matrix (input USD per 1M tokens)."""
+    table = dict(MODEL_PRICING_1M)
+    try:
+        from ctxfw.finops import load_model_matrix
+
+        for model_id, spec in load_model_matrix().items():
+            table[model_id] = float(spec.input_price_per_m)
+    except Exception:
+        pass
+    return table
+
+
+def _resolve_price(model: str) -> float:
+    """Resolve input price per 1M tokens from aliases, the model matrix, or fuzzy model names."""
+    table = _pricing_table()
+    if model in table:
+        return table[model]
+    try:
+        from ctxfw.finops import resolve_model_spec
+
+        return float(resolve_model_spec(model).input_price_per_m)
+    except Exception:
+        return MODEL_PRICING_1M["custom"]
+
+
 def register_parser(subparsers: argparse._SubParsersAction) -> None:
     parser = subparsers.add_parser(
         "benchmark",
@@ -33,8 +60,7 @@ def register_parser(subparsers: argparse._SubParsersAction) -> None:
     parser.add_argument(
         "--model",
         default="claude-3-5-sonnet",
-        choices=list(MODEL_PRICING_1M.keys()),
-        help="LLM model pricing profile per 1M input tokens"
+        help="Model name for input pricing per 1M tokens (any model from the bundled matrix, e.g. claude-sonnet-4, gpt-4.1)"
     )
     parser.add_argument(
         "--cycles",
@@ -75,7 +101,7 @@ def run_benchmark(args: argparse.Namespace) -> int:
         ignored = {".git", ".venv", "venv", "node_modules", "__pycache__", "build", "dist"}
         targets = [
             p for p in target_path.rglob("*")
-            if p.is_file() and p.suffix in {".py", ".ts", ".js"}
+            if p.is_file() and p.suffix in {".py", ".ts", ".js", ".go", ".java"}
             and not any(part in ignored for part in p.parts)
         ]
 
@@ -112,7 +138,7 @@ def run_benchmark(args: argparse.Namespace) -> int:
             rel_display = str(file_path).replace("\\", "/")
         results.append({
             "module": rel_display,
-            "depth": "D0" if file_path == target_path else "D1",
+            "depth": "D0",
             "raw_tokens": raw_tokens,
             "pruned_tokens": pruned_tokens,
             "density": f"{raw_tokens / pruned_tokens:.2f}x" if pruned_tokens else "1.00x",
@@ -121,7 +147,7 @@ def run_benchmark(args: argparse.Namespace) -> int:
 
     elapsed_ms = (time.perf_counter() - start_time) * 1000
     net_savings_pct = ((total_raw - total_pruned) / total_raw * 100) if total_raw else 0.0
-    cost_per_1m = MODEL_PRICING_1M.get(args.model, 3.00)
+    cost_per_1m = _resolve_price(args.model)
     tokens_saved = total_raw - total_pruned
     total_usd_saved = (tokens_saved * args.cycles / 1_000_000) * cost_per_1m
 
@@ -166,7 +192,8 @@ def _render_table(p: dict) -> None:
     print(f"{'MODULE / ROUTE':<35} | {'DEPTH':<5} | {'RAW TOK':<9} | {'PRUNED':<9} | {'SAVINGS':<8}")
     print("-" * 80)
     for r in p["breakdown"]:
-        print(f"{r['module']:<35} | {r['depth']:<5} | {r['raw_tokens']:<9} | {r['pruned_tokens']:<9} | -{r['savings_pct']}%")
+        module_label = r["module"] if len(r["module"]) <= 35 else "..." + r["module"][-32:]
+        print(f"{module_label:<35} | {r['depth']:<5} | {r['raw_tokens']:<9} | {r['pruned_tokens']:<9} | -{r['savings_pct']}%")
     print("-" * 80)
     m = p["metrics"]
     print(f"{'AGGREGATE PIPELINE':<35} | {'TOTAL':<5} | {m['total_raw']:<9} | {m['total_pruned']:<9} | -{m['net_savings_pct']}%")
@@ -175,8 +202,8 @@ def _render_table(p: dict) -> None:
     print(f"[+] Projected FinOps Savings:   ${m['projected_savings_usd']:.2f} USD / {p['metadata']['cycles']} cycles")
     print(f"[+] Profiler Latency:           {p['metadata']['latency_ms']} ms")
     print("-" * 80)
-    print(f"Audit generated via ctxfw v{__version__} (Compiled Tree-Sitter AST Engine)")
-    print("Enterprise Token Proxies & Custom LLM FinOps Audits: contacto@heuristicolab.com")
+    print(f"Audit generated via ctxfw v{__version__} (local AST context engine)")
+    print("Questions or enterprise audits: mo@heuristicolab.com")
     print("Repo: https://github.com/heuristicolab/ctxfw")
     print("=" * 80)
     try:
@@ -197,5 +224,5 @@ def _render_markdown(p: dict) -> None:
         print(f"| `{r['module']}` | {r['raw_tokens']:,} | {r['pruned_tokens']:,} | **-{r['savings_pct']}%** |")
     m = p["metrics"]
     print(f"| **Aggregate Total** | **{m['total_raw']:,}** | **{m['total_pruned']:,}** | **-{m['net_savings_pct']}%** |")
-    print("\n> **Audit generated via `ctxfw`** (Tree-Sitter AST Context Engine).  ")
-    print("> Enforce centralized token firewalls and enterprise proxies: [Heurístico LAB](https://github.com/heuristicolab/ctxfw) | `contacto@heuristicolab.com`")
+    print("\n> **Audit generated via `ctxfw`** (local AST context engine).  ")
+    print("> [Heurístico LAB](https://github.com/heuristicolab/ctxfw) | `mo@heuristicolab.com`")

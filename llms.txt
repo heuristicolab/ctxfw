@@ -28,18 +28,19 @@ CTXFW (Context Firewall) is an air-gapped, deterministic AST pruning firewall, M
 - **Production Red-Team MCP Case Study (2026-11-25):** [`docs/case-studies/redteam-mcp-defense-2026-11-25.md`](docs/case-studies/redteam-mcp-defense-2026-11-25.md) ([Spanish Edition](docs/case-studies/redteam-mcp-defense-2026-11-25.es.md)) — Live `571`-request automated fuzzer burst (`568` WAL-audited, `CMNET`) held at `$0.0000 USD` upstream LLM spend (`38` live `SARA` interventions + `252` gateway/schema blocks, `0` leaked secrets) + coordinated `ctxfw v4.2.2` (`McpBurstRateLimiter`) and `ctxfw-enterprise v1.0.2` (bounded LRU vault pool) hardening.
 
 ## Releases & Version History
-- **Current Canonical Version:** `v4.2.3`
-- **Changelog & Release Dossiers:** [`CHANGELOG.md`](CHANGELOG.md) | [`docs/RELEASE_NOTES_v4.2.3.md`](docs/RELEASE_NOTES_v4.2.3.md) | [`docs/RELEASE_NOTES_v4.2.2.md`](docs/RELEASE_NOTES_v4.2.2.md) | [`docs/RELEASE_NOTES_v4.2.1.md`](docs/RELEASE_NOTES_v4.2.1.md) | [`docs/RELEASE_NOTES_v4.2.0.md`](docs/RELEASE_NOTES_v4.2.0.md) | [`docs/RELEASE_NOTES_v4.1.0.md`](docs/RELEASE_NOTES_v4.1.0.md) | [`docs/RELEASE_NOTES_v4.0.0.md`](docs/RELEASE_NOTES_v4.0.0.md) | [`docs/RELEASE_NOTES_v3.9.1.md`](docs/RELEASE_NOTES_v3.9.1.md) | [`docs/RELEASE_NOTES_v3.9.0.md`](docs/RELEASE_NOTES_v3.9.0.md) | [`docs/RELEASE_NOTES_v3.8.0.md`](docs/RELEASE_NOTES_v3.8.0.md)
-  - Features: Sovereign Pentad + Wave 1/Wave 2 Blocks A–E + `v4.2.1` `SARA-RegDoc-60` hardening + `v4.2.2` deterministic Zero-Knowledge MCP burst rate limiter (`ctxfw_mcp_burst_guard_v1` / Appendix L) + `v4.2.3` OWASP core security hardening (Appendix M: loopback-default proxy, authenticated operational bypass, control-plane Bearer/admin auth, dual-stack `ctxfw.security.ssrf_guard`, zero-`shell=True` service managers, RSA-2048 signed `model_matrix.json` sync, bounded MCP stdio framing & `sampling/*`/`elicitation/*` policy blocks, fail-closed SARA NUL default & indirect-injection coverage, multi-tenant cache key isolation), `743/743` verified tests, standalone multiplatform EXEs, and ACI 1.0000 cryptographic attestation seal (`SPEC.axioms.md`).
+- **Current Canonical Version:** `v4.3.0`
+- **Changelog & Release Dossiers:** [`CHANGELOG.md`](CHANGELOG.md) | [`docs/RELEASE_NOTES_v4.3.0.md`](docs/RELEASE_NOTES_v4.3.0.md) | [`docs/RELEASE_NOTES_v4.2.3.md`](docs/RELEASE_NOTES_v4.2.3.md) | [`docs/RELEASE_NOTES_v4.2.2.md`](docs/RELEASE_NOTES_v4.2.2.md) | [`docs/RELEASE_NOTES_v4.2.1.md`](docs/RELEASE_NOTES_v4.2.1.md) | [`docs/RELEASE_NOTES_v4.2.0.md`](docs/RELEASE_NOTES_v4.2.0.md) | [`docs/RELEASE_NOTES_v4.1.0.md`](docs/RELEASE_NOTES_v4.1.0.md) | [`docs/RELEASE_NOTES_v4.0.0.md`](docs/RELEASE_NOTES_v4.0.0.md) | [`docs/RELEASE_NOTES_v3.9.1.md`](docs/RELEASE_NOTES_v3.9.1.md) | [`docs/RELEASE_NOTES_v3.9.0.md`](docs/RELEASE_NOTES_v3.9.0.md) | [`docs/RELEASE_NOTES_v3.8.0.md`](docs/RELEASE_NOTES_v3.8.0.md)
+  - `v4.3.0` UX/DX release: seven-command CLI (`pack`, `scan`, `check`, `setup`, `doctor`, `serve`, `stats`) with legacy aliases, `--json` / `--sarif` output, slim 5-tool MCP schema, anti-stuffing spec sieve, free local diff gate, offline-by-default license checks, `787/787` verified tests.
+  - Features: Sovereign Pentad + Wave 1/Wave 2 Blocks A–E + `v4.2.1` `SARA-RegDoc-60` hardening + `v4.2.2` deterministic Zero-Knowledge MCP burst rate limiter (`ctxfw_mcp_burst_guard_v1` / Appendix L) + `v4.2.3` OWASP core security hardening (Appendix M: loopback-default proxy, authenticated operational bypass, control-plane Bearer/admin auth, dual-stack `ctxfw.security.ssrf_guard`, zero-`shell=True` service managers, RSA-2048 signed `model_matrix.json` sync, bounded MCP stdio framing & `sampling/*`/`elicitation/*` policy blocks, fail-closed SARA NUL default & indirect-injection coverage, multi-tenant cache key isolation), verified offline tests, standalone multiplatform EXEs, and ACI 1.0000 cryptographic attestation seal (`SPEC.axioms.md`).
 
 ## Interoperability & Integration Endpoints
 - **Native MCP Stdio Engine:**
-  - Command: `ctxfw mcp` (stdio transport via JSON-RPC 2.0).
-  - Automated Setup: `ctxfw init` (detects Claude Desktop, Claude Code, Cursor, Windsurf).
+  - Command: `ctxfw serve mcp` (alias `ctxfw mcp`; stdio transport via JSON-RPC 2.0).
+  - Automated Setup: `ctxfw setup` (alias `ctxfw init`; detects Claude Desktop, Claude Code, Cursor, Windsurf).
 - **Zero-MCP Reverse Proxy Gateway:**
-  - Command: `ctxfw proxy --port 8765`
+  - Command: `ctxfw serve proxy --port 8765`
   - Fallback endpoint for non-MCP agents (Aider, OpenCode Interpreter, Continue.dev):
-    - `export ANTHROPIC_BASE_URL="http://localhost:8765/v1"`
+    - `export ANTHROPIC_BASE_URL="http://localhost:8765"`
     - `export OPENAI_BASE_URL="http://localhost:8765/v1"`
   - Zero-egress local loopback processing with `< 5 ms` warm cache overhead.
 
@@ -58,5 +59,5 @@ CTXFW (Context Firewall) is an air-gapped, deterministic AST pruning firewall, M
 ## Multi-Turn LLM Token Economics (4.2x Compounding) & Editions
 - **Why Multi-Turn Savings = 4.2x Single-Turn Ingestion:** Stateless LLM APIs re-send accumulated conversation history on every turn. Across a 15-turn coding session with Prompt Caching (`1.25x` Cache Write on Turn 1, `0.10x` Cache Read on fast follow-ups, and `1.25x` Cache Write re-billing after 5-minute TTL pauses), pruning `72.4%` of D1–D3 AST noise on Turn 1 yields a conservative `4.2x` compounded cost reduction.
 - **Community Sovereign (`$0` / Apache 2.0):** Full 5-tool MCP server, D0–D3 AST pruner, multi-repo SQLite WAL isolation, 100% air-gapped zero telemetry.
-- **Team Governance (`$199 USD / month` Flat Squad — up to 15 developers & 5 CI/CD repos, includes 7-day trial):** CI/CD Pull Request Gate (`ctxfw gate`), tamper-evident SHA-256 team FinOps consolidation (`ctxfw report --team-merge`), unified squad budgets & policies.
+- **Team Governance (`$249 USD / month` Flat Squad — up to 15 developers & 5 CI/CD repos, includes 7-day trial):** CI/CD pull-request summaries (`ctxfw gate --github-summary`; the local diff gate is free), tamper-evident SHA-256 team FinOps consolidation (`ctxfw report --team-merge`), unified squad budgets & policies.
 - **CTXFW Enterprise (Custom Annual VPC / Red Hat UBI9):** Self-hosted multi-vault `/mcp/<vault_slug>` gateway, federated `JWKS`/`Ed25519`, PostgreSQL/Redis HA, air-gapped deployment, SIEM/`NOM-151` exports.

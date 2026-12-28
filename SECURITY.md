@@ -4,9 +4,9 @@
 
 | Version | Supported | Security Hardening Status |
 | :--- | :---: | :--- |
-| `4.2.x` (`4.2.1`) | Yes | Current release (`SARA`, `mcp_guard`, Gate `0d`, multi-hop `Provenance`, `%XX` & homoglyph hardening) |
-| `4.1.x` | Security fixes via upgrade to `4.2.x` | Upgrade via `pip install --upgrade ctxfw` |
-| `< 4.1.0` | No | End of support |
+| `4.3.x` (`4.3.0`) | Yes | Current release (offline-by-default license checks, fail-closed audit anchor, anti-stuffing spec sieve, offline dashboard, strict MCP argument validation) |
+| `4.2.x` | Security fixes via upgrade to `4.3.x` | Upgrade via `pip install --upgrade ctxfw` |
+| `< 4.2.0` | No | End of support |
 
 ---
 

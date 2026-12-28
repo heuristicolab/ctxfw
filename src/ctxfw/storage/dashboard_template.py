@@ -1,19 +1,17 @@
+# manifest_hash_ux_v43: 4ce67bc167260ac9647af6e541272502fc1588fa8b0e44924cd2bbf24d721fbc
 """
-src/ctxfw/storage/dashboard_template.py — Interactive Sovereign FinOps Dashboard Template (v3.5.0)
-High-aesthetic dark mode UI featuring JetBrains Mono, Space Grotesk, glassmorphism,
-real-time KPIs, temporal metrics, team breakdown, and accounting export triggers.
+src/ctxfw/storage/dashboard_template.py — Local FinOps dashboard template.
+Dark UI with system fonts only (zero outbound browser requests), KPIs, temporal metrics,
+team breakdown, and accounting export triggers.
 """
 from __future__ import annotations
 
 DASHBOARD_HTML = """<!DOCTYPE html>
-<html lang="es">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>CTXFW FinOps Control Plane // Sovereign Token Economy</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700;800&family=Space+Grotesk:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <title>CTXFW FinOps Control Plane // Token Savings</title>
   <style>
     :root {
       --bg: #090a0f;
@@ -29,8 +27,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       --text: #f3f4f6;
       --text-muted: #9ca3af;
       --text-dark: #6b7280;
-      --mono: 'JetBrains Mono', monospace;
-      --sans: 'Space Grotesk', sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -323,7 +321,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       </div>
       <div class="status-pill">
         <span class="status-dot"></span>
-        <span id="sync-status">Sovereign Air-Gapped Network Active</span>
+        <span id="sync-status">Local only: no outbound network requests</span>
       </div>
     </div>
   </header>
@@ -331,18 +329,18 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   <main class="container">
     <div class="actions-bar">
       <div class="title-block">
-        <h1>Centro de Mando FinOps & Ahorro de Tokens</h1>
-        <p>Auditoría centralizada de ROI y telemetría de contexto para flotas de ingeniería.</p>
+        <h1>FinOps &amp; Token Savings Command Center</h1>
+        <p>Centralized ROI audit and context telemetry for engineering fleets.</p>
       </div>
       <div class="btn-group">
         <a href="/api/telemetry/export?format=csv" class="btn" download="finops_ledger.csv">
-          <span>↓ Exportar CSV</span>
+          <span>↓ Export CSV</span>
         </a>
         <a href="/api/telemetry/export?format=json" class="btn" download="finops_ledger.json">
-          <span>↓ Exportar JSON</span>
+          <span>↓ Export JSON</span>
         </a>
         <button class="btn btn-primary" onclick="loadStats()">
-          <span>⟳ Actualizar</span>
+          <span>⟳ Refresh</span>
         </button>
       </div>
     </div>
@@ -350,24 +348,24 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     <!-- KPI GRID -->
     <div class="kpi-grid">
       <div class="kpi-card">
-        <div class="kpi-label">Ahorro Económico Proyectado</div>
+        <div class="kpi-label">Projected Cost Savings</div>
         <div class="kpi-value" id="kpi-usd">$0.000000</div>
-        <div class="kpi-sub">Valor de tokens eludidos (@ $3.00/1M)</div>
+        <div class="kpi-sub">Value of avoided tokens (@ $3.00/1M)</div>
       </div>
       <div class="kpi-card emerald">
-        <div class="kpi-label">Tokens Podados / Eludidos</div>
+        <div class="kpi-label">Tokens Pruned / Avoided</div>
         <div class="kpi-value" id="kpi-pruned">0</div>
-        <div class="kpi-sub" id="kpi-orig-sub">Evaluados: 0 tokens</div>
+        <div class="kpi-sub" id="kpi-orig-sub">Evaluated: 0 tokens</div>
       </div>
       <div class="kpi-card cyan">
-        <div class="kpi-label">Eficiencia Global de Poda</div>
+        <div class="kpi-label">Overall Pruning Efficiency</div>
         <div class="kpi-value" id="kpi-pct">0.0%</div>
-        <div class="kpi-sub">Reducción sintáctica promedio</div>
+        <div class="kpi-sub">Average syntactic reduction</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">Flota Activa de Ingenieros</div>
+        <div class="kpi-label">Active Engineers</div>
         <div class="kpi-value" id="kpi-devs">0</div>
-        <div class="kpi-sub" id="kpi-cycles-sub">Ciclos ejecutados: 0</div>
+        <div class="kpi-sub" id="kpi-cycles-sub">Cycles executed: 0</div>
       </div>
     </div>
 
@@ -376,21 +374,21 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       <!-- TEAMS BREAKDOWN -->
       <div class="panel">
         <div class="panel-header">
-          <div class="panel-title">Desglose de Retorno por Equipos</div>
+          <div class="panel-title">Return Breakdown by Team</div>
           <span class="badge" style="background:var(--cyan); color:#000;">Multi-Tenant</span>
         </div>
         <div class="table-container">
           <table id="teams-table">
             <thead>
               <tr>
-                <th>Equipo</th>
-                <th>Peticiones</th>
-                <th>Tokens Ahorrados</th>
-                <th>Ahorro USD</th>
+                <th>Team</th>
+                <th>Requests</th>
+                <th>Tokens Saved</th>
+                <th>Savings (USD)</th>
               </tr>
             </thead>
             <tbody>
-              <tr><td colspan="4" style="text-align:center; color:var(--text-muted);">Cargando telemetría...</td></tr>
+              <tr><td colspan="4" style="text-align:center; color:var(--text-muted);">Loading telemetry...</td></tr>
             </tbody>
           </table>
         </div>
@@ -399,20 +397,20 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       <!-- MODELS BREAKDOWN -->
       <div class="panel">
         <div class="panel-header">
-          <div class="panel-title">Modelos Destino</div>
+          <div class="panel-title">Target Models</div>
           <span class="badge">LLM Frontier</span>
         </div>
         <div class="table-container">
           <table id="models-table">
             <thead>
               <tr>
-                <th>Modelo</th>
-                <th>Ahorro USD</th>
-                <th>Peticiones</th>
+                <th>Model</th>
+                <th>Savings (USD)</th>
+                <th>Requests</th>
               </tr>
             </thead>
             <tbody>
-              <tr><td colspan="3" style="text-align:center; color:var(--text-muted);">Cargando...</td></tr>
+              <tr><td colspan="3" style="text-align:center; color:var(--text-muted);">Loading...</td></tr>
             </tbody>
           </table>
         </div>
@@ -422,22 +420,22 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     <!-- TEMPORAL AGGREGATES -->
     <div class="panel" style="margin-bottom: 24px;">
       <div class="panel-header">
-        <div class="panel-title">Serie Temporal de Ahorro Diario</div>
-        <span class="badge">Auditoría WAL</span>
+        <div class="panel-title">Daily Savings Time Series</div>
+        <span class="badge">WAL Audit</span>
       </div>
       <div class="table-container">
         <table id="timeseries-table">
           <thead>
             <tr>
-              <th>Fecha UTC</th>
-              <th>Ciclos</th>
-              <th>Tokens Originales</th>
-              <th>Tokens Podados</th>
-              <th>Ahorro Proyectado</th>
+              <th>Date (UTC)</th>
+              <th>Cycles</th>
+              <th>Original Tokens</th>
+              <th>Pruned Tokens</th>
+              <th>Projected Savings</th>
             </tr>
           </thead>
           <tbody>
-            <tr><td colspan="5" style="text-align:center; color:var(--text-muted);">Cargando histórico...</td></tr>
+            <tr><td colspan="5" style="text-align:center; color:var(--text-muted);">Loading history...</td></tr>
           </tbody>
         </table>
       </div>
@@ -446,7 +444,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
   <footer>
     <div class="container">
-      Heurístico Lab :: Context Firewall (v3.5.0) — Control Plane Soberano 100% Air-Gapped
+      Heurístico Lab :: ctxfw local control plane. No external requests.
     </div>
   </footer>
 
@@ -454,16 +452,16 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     async function loadStats() {
       try {
         const resp = await fetch('/api/telemetry/stats');
-        if (!resp.ok) throw new Error('Error HTTP: ' + resp.status);
+        if (!resp.ok) throw new Error('HTTP error: ' + resp.status);
         const data = await resp.json();
 
         // Update KPIs
         document.getElementById('kpi-usd').textContent = '$' + Number(data.total_usd_avoided).toFixed(4);
         document.getElementById('kpi-pruned').textContent = Number(data.total_tokens_pruned).toLocaleString();
-        document.getElementById('kpi-orig-sub').textContent = 'Evaluados: ' + Number(data.total_tokens_orig).toLocaleString() + ' tokens';
+        document.getElementById('kpi-orig-sub').textContent = 'Evaluated: ' + Number(data.total_tokens_orig).toLocaleString() + ' tokens';
         document.getElementById('kpi-pct').textContent = Number(data.global_reduction_pct).toFixed(1) + '%';
         document.getElementById('kpi-devs').textContent = Number(data.active_dev_count);
-        document.getElementById('kpi-cycles-sub').textContent = 'Ciclos ejecutados: ' + Number(data.total_cycles);
+        document.getElementById('kpi-cycles-sub').textContent = 'Cycles executed: ' + Number(data.total_cycles);
 
         // Teams table
         const teamsBody = document.querySelector('#teams-table tbody');
@@ -477,7 +475,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
             </tr>
           `).join('');
         } else {
-          teamsBody.innerHTML = '<tr><td colspan="4" style="text-align:center; color:var(--text-muted);">Sin registros de equipo aún.</td></tr>';
+          teamsBody.innerHTML = '<tr><td colspan="4" style="text-align:center; color:var(--text-muted);">No team records yet.</td></tr>';
         }
 
         // Models table
@@ -491,7 +489,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
             </tr>
           `).join('');
         } else {
-          modelsBody.innerHTML = '<tr><td colspan="3" style="text-align:center; color:var(--text-muted);">Sin registros de modelo.</td></tr>';
+          modelsBody.innerHTML = '<tr><td colspan="3" style="text-align:center; color:var(--text-muted);">No model records.</td></tr>';
         }
 
         // Timeseries table
@@ -507,7 +505,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
             </tr>
           `).join('');
         } else {
-          tsBody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:var(--text-muted);">Histórico temporal vacío.</td></tr>';
+          tsBody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:var(--text-muted);">No time series data yet.</td></tr>';
         }
 
       } catch (err) {

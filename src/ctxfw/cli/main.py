@@ -2,11 +2,12 @@
 # manifest_hash_hardening_c1: aad104b6b66067be4bcce9ec6297c4de2822cf1d3c38a76e79e04cf147f62dd9
 # manifest_hash_owasp_hardening_2026: ba986ce587710bf2028b112340c229f639fd2fbcb6be7751ac96b4dfe623ad19
 # manifest_hash_phase1_consolidation: 202727598d7b08a5cd0e2c639fc138317365d2658346678625d7ab5082d09471
+# manifest_hash_ux_v43: 4ce67bc167260ac9647af6e541272502fc1588fa8b0e44924cd2bbf24d721fbc
 """
 src/ctxfw/cli/main.py — Unified Command Line Interface for Context Firewall (v4.1.0)
 Axiom Manifest Hash: a425559f56edf617a357d8abbfec0ecbb9591379a696ba28a1e9c9cf57fdfcbc
 Supports direct target file clipboard invocation (`ctxfw <file>`) 
-plus explicit subcommands (`ctxfw benchmark`, `ctxfw mcp`, `ctxfw proxy`, `ctxfw ci`, `ctxfw gate`, `ctxfw license`, `ctxfw audit`, `ctxfw trace`, `ctxfw init`, `ctxfw install`, `ctxfw doctor`, `ctxfw spec`, `ctxfw report`).
+plus primary commands (`pack`, `scan`, `check`, `setup`, `doctor`, `serve`, `stats`) and legacy aliases (`benchmark`, `mcp`, `proxy`, `ci`, `gate`, `license`, `audit`, `trace`, `init`, `install`, `spec`, `report`).
 """
 from __future__ import annotations
 
@@ -16,12 +17,14 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import sys
 import time
 from typing import Any, Dict, List, Optional
 
+from ctxfw.cli.output import format_usd, gate_stream, hr, render_overview, safe_write, section_header, supports_color
 from ctxfw.core.contracts import PruningDepth
 from ctxfw.core.pruner import DeterministicContextPruner
 from ctxfw.core.topological import ContextFirewallEngine, TopologicalContextBundleDTO
@@ -97,15 +100,41 @@ def copy_to_clipboard(text: str) -> bool:
         return False
 
 
+_PROJECT_ROOT_MARKERS = (".git", "pyproject.toml", "package.json", "go.mod", "Cargo.toml", "pom.xml", "setup.py")
+
+
+def auto_detect_project_root(target_path: Path) -> Path:
+    """Walk up (max 10 levels) from the target's directory to the nearest project marker.
+
+    Never selects the user's home directory (or any ancestor of it) as the root, so a stray
+    ~/.git cannot make ctxfw scan an entire home directory. Falls back to the target's directory.
+    """
+    target = Path(target_path).resolve()
+    try:
+        home = Path.home().resolve()
+    except Exception:
+        home = None
+    cur = target.parent
+    for _ in range(10):
+        if home is not None and (cur == home or cur in home.parents):
+            break
+        if any((cur / marker).exists() for marker in _PROJECT_ROOT_MARKERS):
+            return cur
+        if cur.parent == cur:
+            break
+        cur = cur.parent
+    return target.parent
+
+
 def run_firewall_cli(
     target_file_str: str,
     project_root_str: Optional[str] = None,
-    copy_clip: bool = True,
+    copy_clip: bool = False,
     output_path_str: Optional[str] = None,
     print_stdout: bool = False,
     price_per_million: float = 3.0,
 ) -> int:
-    """Executes the CLI context compaction pipeline."""
+    """Executes the context compaction pipeline (`ctxfw pack`)."""
     start_total = time.perf_counter()
 
     target_path = Path(target_file_str).resolve()
@@ -115,23 +144,28 @@ def run_firewall_cli(
 
     if project_root_str:
         project_root = Path(project_root_str).resolve()
+        if not project_root.is_dir():
+            sys.stderr.write(f"[ERROR] Project root not found: {project_root}\n")
+            return 1
+        try:
+            target_path.relative_to(project_root)
+        except ValueError:
+            sys.stderr.write(
+                f"[ERROR] Target file {target_path} is outside project root {project_root}. "
+                "Pass a root that contains the file, or omit the root to auto-detect it.\n"
+            )
+            return 1
     else:
-        project_root = target_path.parent.resolve()
-
-    if not project_root.is_dir():
-        sys.stderr.write(f"[ERROR] Project root not found: {project_root}\n")
-        return 1
+        project_root = auto_detect_project_root(target_path)
 
     engine = ContextFirewallEngine(project_root=project_root)
     bundle: TopologicalContextBundleDTO = engine.build_context(target_path)
     prompt_markdown = bundle.to_prompt()
 
-    # Clipboard copy
     clipboard_ok = False
     if copy_clip:
         clipboard_ok = copy_to_clipboard(prompt_markdown)
 
-    # Optional file output
     if output_path_str:
         out_p = Path(output_path_str).resolve()
         out_p.parent.mkdir(parents=True, exist_ok=True)
@@ -139,12 +173,10 @@ def run_firewall_cli(
 
     elapsed_ms = (time.perf_counter() - start_total) * 1000
 
-    # Optional raw prompt to stdout
     if print_stdout:
         sys.stdout.write(prompt_markdown + "\n")
         return 0
 
-    # Render Telemetry Dashboard to stdout
     total_orig_tokens = 0
     total_pruned_tokens = 0
     total_saved_tokens = 0
@@ -164,9 +196,7 @@ def run_firewall_cli(
         total_pruned_tokens += pruned_tok
         total_saved_tokens += saved_tok
 
-        depth_str = dto.depth.value.upper()
-        pct_str = f"{dto.savings_percentage:.1f}%"
-        rows.append((dist_label, rel_path, depth_str, orig_tok, pruned_tok, pct_str))
+        rows.append((dist_label, rel_path, dto.depth.value.upper(), orig_tok, pruned_tok, f"{dto.savings_percentage:.1f}%"))
 
     net_reduction_pct = (
         round((total_saved_tokens / total_orig_tokens) * 100, 1)
@@ -183,37 +213,43 @@ def run_firewall_cli(
         CLR_WHITE_BOLD,
     )
 
-    # Terminal Dashboard Output
-    sys.stdout.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
-    sys.stdout.write(f"  {CLR_CYAN}CONTEXT FIREWALL -- SOVEREIGN CLIPBOARD & TOKEN OPTIMIZER (v{__version__}){CLR_RESET}\n")
-    sys.stdout.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
-    sys.stdout.write(f"Target Module:  {bundle.root_target}\n")
-    sys.stdout.write(f"Project Root:   {project_root}\n\n")
+    out = gate_stream(sys.stdout)
+    rule = hr(72, sys.stdout)
+    out.write(section_header("CONTEXT FIREWALL", f"ctxfw pack · AST context compactor · v{__version__}", 72, sys.stdout))
+    out.write(f"Target Module:  {bundle.root_target}\n")
+    out.write(f"Project Root:   {project_root}\n\n")
 
-    sys.stdout.write(f"{'DIST':<6} | {'MODULE':<32} | {'DEPTH':<10} | {'ORIG TOK':<9} | {'PRUNED':<8} | {'SAVINGS':<8}\n")
-    sys.stdout.write(f"{CLR_GRAPHITE}" + "-" * 84 + f"{CLR_RESET}\n")
+    out.write(f"{'DIST':<6} | {'MODULE':<32} | {'DEPTH':<10} | {'ORIG TOK':<9} | {'PRUNED':<8} | {'SAVINGS':<8}\n")
+    out.write(f"{CLR_GRAPHITE}" + "-" * 84 + f"{CLR_RESET}\n")
 
     for dist_lbl, mod, dep, o_tok, p_tok, pct in rows:
         mod_trunc = mod if len(mod) <= 32 else ("..." + mod[-29:])
-        sys.stdout.write(f"{dist_lbl:<6} | {mod_trunc:<32} | {dep:<10} | {o_tok:<9,d} | {p_tok:<8,d} | {pct:<8}\n")
+        out.write(f"{dist_lbl:<6} | {mod_trunc:<32} | {dep:<10} | {o_tok:<9,d} | {p_tok:<8,d} | {pct:<8}\n")
 
-    sys.stdout.write(f"{CLR_GRAPHITE}" + "-" * 84 + f"{CLR_RESET}\n")
-    sys.stdout.write(
-        f"{'TOTAL':<6} | {f'{len(rows)} Modules':<32} | {'':<10} | "
+    out.write(f"{CLR_GRAPHITE}" + "-" * 84 + f"{CLR_RESET}\n")
+    module_label = f"{len(rows)} module" + ("" if len(rows) == 1 else "s")
+    out.write(
+        f"{'TOTAL':<6} | {module_label:<32} | {'':<10} | "
         f"{CLR_WHITE_BOLD}{total_orig_tokens:<9,d}{CLR_RESET} | {CLR_WHITE_BOLD}{total_pruned_tokens:<8,d}{CLR_RESET} | {f'{net_reduction_pct:.1f}%':<8}\n\n"
     )
 
-    sys.stdout.write(f"[*] Net Context Tokens Saved:  {CLR_WHITE_BOLD}{total_saved_tokens:,}{CLR_RESET} tokens ({net_reduction_pct:.1f}% reduction)\n")
-    sys.stdout.write(f"[*] Projected FinOps Savings:  {CLR_WHITE_BOLD}${usd_savings:.4f}{CLR_RESET} USD (@ ${price_per_million:.2f}/1M tokens)\n")
-    sys.stdout.write(f"[*] Pipeline Latency:          {elapsed_ms:.2f} ms\n")
+    out.write(f"[*] Net Context Tokens Saved:  {CLR_WHITE_BOLD}{total_saved_tokens:,}{CLR_RESET} tokens ({net_reduction_pct:.1f}% reduction)\n")
+    out.write(f"[*] Projected FinOps Savings:  {CLR_WHITE_BOLD}{format_usd(usd_savings)}{CLR_RESET} USD (@ ${price_per_million:.2f}/1M tokens)\n")
+    out.write(f"[*] Pipeline Latency:          {elapsed_ms:.2f} ms\n")
     if copy_clip:
-        status_clip = f"{CLR_EMERALD}[PASS] COPIED TO SYSTEM CLIPBOARD{CLR_RESET}" if clipboard_ok else f"{CLR_AMBER}[WARN] CLIPBOARD UNAVAILABLE{CLR_RESET}"
-        sys.stdout.write(f"[*] Clipboard Status:          {status_clip}\n")
+        status_clip = (
+            f"{CLR_EMERALD}[PASS] COPIED TO SYSTEM CLIPBOARD{CLR_RESET}"
+            if clipboard_ok
+            else f"{CLR_AMBER}[WARN] CLIPBOARD UNAVAILABLE{CLR_RESET}"
+        )
+        out.write(f"[*] Clipboard Status:          {status_clip}\n")
     if output_path_str:
-        sys.stdout.write(f"[*] Saved to File:             {output_path_str}\n")
-    sys.stdout.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
+        out.write(f"[*] Saved to File:             {output_path_str}\n")
+    if not (copy_clip or output_path_str):
+        out.write("[*] Tip: add --copy to copy the bundle, --stdout to print it, or -o FILE to save it.\n")
+    out.write(f"{rule}\n")
 
-    # Telemetría perimetral anónima y despacho de heartbeat
+    # Anonymous local telemetry (stored locally; only pushed when CTXFW_TELEMETRY_ENDPOINT is set)
     try:
         from datetime import datetime, timezone
         from ctxfw.core.contracts import TelemetryRecordDTO
@@ -249,75 +285,289 @@ def run_firewall_cli(
     return 0
 
 
+def handle_pack_command(argv: Optional[List[str]] = None) -> int:
+    """`ctxfw pack <file> [root]`: compact a file and its local imports into an AST context bundle."""
+    parser = argparse.ArgumentParser(
+        prog="ctxfw pack",
+        description="Compact a file and its local imports into an AST context bundle (the file you edit stays 100% intact).",
+    )
+    parser.add_argument("target_file", help="File being edited (kept in full)")
+    parser.add_argument("project_root", nargs="?", default=None, help="Project root (auto-detected when omitted)")
+    parser.add_argument("--copy", "-c", action="store_true", help="Copy the bundle to the system clipboard")
+    parser.add_argument("--no-clip", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--output", "-o", default=None, help="Write the bundle to a markdown file")
+    parser.add_argument("--stdout", action="store_true", help="Print the raw bundle to stdout")
+    parser.add_argument("--price", type=float, default=3.0, help="Baseline price in USD per 1M tokens (default: 3.00)")
+    try:
+        args = parser.parse_args(list(argv) if argv is not None else [])
+    except SystemExit as exc:
+        return int(exc.code or 0)
+    return run_firewall_cli(
+        target_file_str=args.target_file,
+        project_root_str=args.project_root,
+        copy_clip=bool(args.copy and not args.no_clip),
+        output_path_str=args.output,
+        print_stdout=args.stdout,
+        price_per_million=args.price,
+    )
+
+
+_SCAN_MAX_BYTES = 1_048_576
+_HIDDEN_UNICODE_RE = re.compile("[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]")
+_SCAN_CHUNK_CHARS = 60_000
+
+
+def _scan_chunks(text: str) -> List[str]:
+    """Split text into <= 60k-char windows on line boundaries (the sanitizer caps input at 65,536 chars)."""
+    chunks: List[str] = []
+    current: List[str] = []
+    size = 0
+    for line in text.splitlines(keepends=True):
+        while len(line) > _SCAN_CHUNK_CHARS:
+            if current:
+                chunks.append("".join(current))
+                current, size = [], 0
+            chunks.append(line[:_SCAN_CHUNK_CHARS])
+            line = line[_SCAN_CHUNK_CHARS:]
+        if size + len(line) > _SCAN_CHUNK_CHARS and current:
+            chunks.append("".join(current))
+            current, size = [], 0
+        current.append(line)
+        size += len(line)
+    if current:
+        chunks.append("".join(current))
+    return chunks or [""]
+
+
+def handle_scan_command(argv: Optional[List[str]] = None) -> int:
+    """`ctxfw scan [path|-]`: offline prompt-injection and hidden-Unicode screening (SARA)."""
+    parser = argparse.ArgumentParser(
+        prog="ctxfw scan",
+        description="Screen a file or stdin for prompt-injection directives, role overrides, and hidden Unicode. Local and offline.",
+    )
+    parser.add_argument("path", nargs="?", default=None, help="File to scan, or '-' to read stdin")
+    parser.add_argument("--json", action="store_true", help="Emit JSON")
+    parser.add_argument("--sarif", action="store_true", help="Emit SARIF 2.1.0")
+    parser.add_argument("--strip", action="store_true", help="Print the neutralized text to stdout instead of the report")
+    try:
+        args = parser.parse_args(list(argv) if argv is not None else [])
+    except SystemExit as exc:
+        return int(exc.code or 0)
+
+    path = args.path
+    if path is None:
+        if sys.stdin is not None and sys.stdin.isatty():
+            parser.print_help()
+            return 0
+        path = "-"
+
+    if path == "-":
+        label = "<stdin>"
+        text = sys.stdin.read(_SCAN_MAX_BYTES + 1)
+        if len(text.encode("utf-8", errors="replace")) > _SCAN_MAX_BYTES:
+            sys.stderr.write("[ERROR] Input exceeds the 1 MB scan limit (1,048,576 bytes).\n")
+            return 2
+    else:
+        file_path = Path(path)
+        if not file_path.is_file():
+            sys.stderr.write(f"[ERROR] File not found: {file_path}\n")
+            return 2
+        if file_path.stat().st_size > _SCAN_MAX_BYTES:
+            sys.stderr.write("[ERROR] Input exceeds the 1 MB scan limit (1,048,576 bytes).\n")
+            return 2
+        label = str(file_path)
+        text = file_path.read_text(encoding="utf-8", errors="replace")
+
+    from ctxfw.sara.contracts import VerdictKind, verdict_for_risk
+    from ctxfw.sara.induction import InductionParser
+    from ctxfw.sara.lexical import LexicalSanitizer
+
+    rank = {"ALLOW": 0, "STRIP_COMMANDS": 1, "QUARANTINE_TOOL": 2}
+    worst = "ALLOW"
+    max_risk = 0.0
+    directives: List[Any] = []
+    hidden_findings: List[str] = []
+    stripped_parts: List[str] = []
+
+    for chunk in _scan_chunks(text):
+        try:
+            san = LexicalSanitizer().sanitize(chunk)
+            found, risk = InductionParser().parse(san.sanitized_text)
+        except ValueError as exc:
+            worst = "QUARANTINE_TOOL"
+            max_risk = 1.0
+            hidden_findings.append(f"INPUT_REJECTED: {exc}")
+            stripped_parts.append("")
+            continue
+        verdict = verdict_for_risk(risk)
+        verdict_name = verdict.value if isinstance(verdict, VerdictKind) else str(verdict)
+        if _HIDDEN_UNICODE_RE.search(chunk.lstrip("\ufeff")):
+            hidden_findings.append("HIDDEN_UNICODE: invisible or bidirectional control characters")
+            if rank[verdict_name] < 1:
+                verdict_name = "STRIP_COMMANDS"
+        if getattr(san, "null_bytes_found", False):
+            hidden_findings.append("NULL_BYTE: embedded NUL characters")
+            if rank[verdict_name] < 1:
+                verdict_name = "STRIP_COMMANDS"
+        if rank[verdict_name] > rank[worst]:
+            worst = verdict_name
+        max_risk = max(max_risk, float(risk))
+        directives.extend(found)
+        try:
+            stripped_parts.append(LexicalSanitizer.neutralize(chunk, found) if found else san.sanitized_text)
+        except Exception:
+            stripped_parts.append(san.sanitized_text)
+
+    hidden_findings = list(dict.fromkeys(hidden_findings))
+    finding_rows = [
+        {
+            "kind": getattr(getattr(d, "directive_kind", None), "value", str(getattr(d, "directive_kind", ""))),
+            "text": str(getattr(d, "directive_text", ""))[:200],
+        }
+        for d in directives[:50]
+    ] + [{"kind": h.split(":", 1)[0], "text": h.split(":", 1)[-1].strip()} for h in hidden_findings]
+    exit_code = 0 if worst == "ALLOW" else 1
+
+    if args.strip:
+        sys.stdout.write("".join(stripped_parts))
+        if exit_code:
+            sys.stderr.write(f"[scan] {label}: {worst} (risk {max_risk:.2f}); directives neutralized.\n")
+        return exit_code
+
+    if args.sarif:
+        from ctxfw.cli.sarif import build_scan_sarif
+
+        print(json.dumps(build_scan_sarif(label, worst, max_risk, directives[:50]), indent=2))
+        return exit_code
+
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "target": label,
+                    "verdict": worst,
+                    "risk_score": round(max_risk, 4),
+                    "findings": finding_rows,
+                    "bytes_scanned": len(text.encode("utf-8", errors="replace")),
+                },
+                indent=2,
+            )
+        )
+        return exit_code
+
+    out = gate_stream(sys.stdout)
+    out.write(f"ctxfw scan: {label}\n")
+    out.write(f"Verdict:   {worst} (risk {max_risk:.2f})\n")
+    out.write(f"Findings:  {len(finding_rows)}\n")
+    for idx, row in enumerate(finding_rows[:20], start=1):
+        out.write(f"  {idx}. {row['kind']}: {row['text'][:100]}\n")
+    if len(finding_rows) > 20:
+        out.write(f"  ... and {len(finding_rows) - 20} more\n")
+    if exit_code:
+        out.write("Use --strip to print a neutralized copy, or --json / --sarif for machine output.\n")
+    return exit_code
+
+
+_INIT_RULES_YAML = """agent:
+  name: "ctxfw Perimeter Architect"
+  version: "{version}"
+  permissionMode: "default"
+  commandExecutionPolicy: "confirm"
+  laws:
+    - rule_id: "FIREWALL_LAW_01"
+      description: "Never read peripheral dependency files raw. Use prune_file or resolve_context_bundle so direct (D1) and transitive (D2+) dependencies arrive as interface stubs."
+    - rule_id: "FIREWALL_LAW_02"
+      description: "Call resolve_context_bundle before proposing complex refactors."
+    - rule_id: "FINOPS_AUDIT_03"
+      description: "Report tokens saved and cost avoided when a task finishes (see: ctxfw audit)."
+"""
+
+_INIT_LAWS_MD = """# Perimeter Laws (ctxfw)
+1. **No raw reads of dependencies:** Direct (D1) and transitive (D2+) dependency files are consumed only after AST pruning (`prune_file` / `resolve_context_bundle`).
+2. **Local first:** Source code and contracts stay on this machine; ctxfw never sends code to a third party.
+"""
+
+_INIT_SKILL_MD = """---
+name: context-firewall
+description: Local AST context pruning, prompt-injection screening, spec verification and diff gating for AI coding agents.
+---
+
+# Context Firewall (ctxfw) Skill
+Available MCP tools: `prune_file`, `resolve_context_bundle`, `evaluate_spec_axioms`, `evaluate_patch`, `query_audit_ledger`.
+Use `resolve_context_bundle` before multi-file edits, `evaluate_spec_axioms` before writing backend code,
+and `evaluate_patch` before merging a diff.
+"""
+
+
+def _write_text_with_backup(path: Path, content: str) -> Optional[Path]:
+    """Writes content with pure LF; backs up an existing, different file first. Returns the backup path."""
+    from ctxfw.installer import _backup_file
+
+    bak: Optional[Path] = None
+    if path.is_file():
+        try:
+            if path.read_text(encoding="utf-8") == content:
+                return None
+        except Exception:
+            pass
+        bak = _backup_file(path)
+    path.write_text(content, encoding="utf-8", newline="\n")
+    return bak
+
+
 def handle_init_command(target_dir: Path | str | None = None) -> Path:
-    """Inyecta el stack de soberanía agéntica y perimetral en cualquier directorio."""
+    """Writes the MCP manifest, agent rules, and skill into a workspace (never overwrites without a backup)."""
+    from ctxfw.installer import resolve_mcp_command, safe_merge_mcp_config
+
     if target_dir is None:
         target_dir = Path.cwd()
     target_dir = Path(target_dir).resolve()
     target_dir.mkdir(parents=True, exist_ok=True)
 
-    # 1. Manifiesto MCP Agnóstico Universal
+    # 1. MCP manifest (merged, never clobbered; backup created before mutation)
     mcp_path = target_dir / ".mcp.json"
-    mcp_content = """{
-  "mcpServers": {
-    "ctxfw": {
-      "command": "python",
-      "args": ["-m", "ctxfw.mcp"]
-    }
-  }
-}
-"""
-    mcp_path.write_text(mcp_content, encoding="utf-8")
+    safe_merge_mcp_config(mcp_path, server_name="ctxfw", server_config=resolve_mcp_command(), create_backup=True)
 
-    # 2. Directivas del Agente (Rules)
+    # 2. Agent rules
     agent_dir = target_dir / ".agent"
     agent_dir.mkdir(parents=True, exist_ok=True)
-    rules_path = agent_dir / "rules.yaml"
-    rules_content = """agent:
-  name: "Arquitecto Perimetral Soberano"
-  version: "3.4.0"
-  permissionMode: "acceptEdits"
-  commandExecutionPolicy: "auto"
-  laws:
-    - rule_id: "FIREWALL_LAW_01"
-      description: "Prohibición absoluta de leer archivos periféricos en bruto. Las dependencias D1 y D2+ deben transitar obligatoriamente por stubs de interfaz."
-    - rule_id: "FIREWALL_LAW_02"
-      description: "Obligatoriedad de invocar la skill resolve_context_bundle antes de proponer refactorizaciones complejas."
-    - rule_id: "FINOPS_AUDIT_03"
-      description: "Reportar obligatoriamente la telemetría de tokens ahorrados y dólares eludidos al finalizar cada tarea."
-"""
-    rules_path.write_text(rules_content, encoding="utf-8")
+    _write_text_with_backup(agent_dir / "rules.yaml", _INIT_RULES_YAML.format(version=__version__))
 
-    # 3. Gobernanza y Leyes del Cortafuegos
+    # 3. Perimeter laws
     rules_docs_dir = target_dir / ".agents" / "rules"
     rules_docs_dir.mkdir(parents=True, exist_ok=True)
-    laws_path = rules_docs_dir / "firewall_laws.md"
-    laws_content = """# Leyes Perimetrales del Cortafuegos (ctxfw)
-1. **Cero Lecturas en Bruto:** Ningún archivo de dependencia directa ($D_1$) o transitiva ($D_{2+}$) puede ser consumido sin poda topológica previa.
-2. **Soberanía Local:** La propiedad intelectual y los contratos de Pydantic no abandonan el perímetro de ejecución sin optimización previa.
-"""
-    laws_path.write_text(laws_content, encoding="utf-8")
+    _write_text_with_backup(rules_docs_dir / "firewall_laws.md", _INIT_LAWS_MD)
 
-    # 4. Skill Descubrible para Antigravity y Cursor
+    # 4. Discoverable skill for Antigravity and Cursor
     skill_dir = target_dir / ".agents" / "skills" / "context-firewall"
     skill_dir.mkdir(parents=True, exist_ok=True)
-    skill_path = skill_dir / "SKILL.md"
-    skill_content = """---
-name: context-firewall
-description: Autonomous AST/CST token optimization and topological dependency pruning for sovereign code generation.
----
+    _write_text_with_backup(skill_dir / "SKILL.md", _INIT_SKILL_MD)
 
-# Context Firewall (ctxfw) Skill
-Utiliza `resolve_context_bundle`, `audit_finops_ledger` y `gatekeeper_pr_audit` para mantener la disciplina de tokens.
-"""
-    skill_path.write_text(skill_content, encoding="utf-8")
-
-    print(f"[*] Workspace soberano inicializado exitosamente en: {target_dir}")
-    print("    - .mcp.json (Servidor MCP stdio)")
-    print("    - .agent/rules.yaml (Leyes del Arquitecto Perimetral)")
-    print("    - .agents/rules/firewall_laws.md (Gobernanza)")
-    print("    - .agents/skills/context-firewall/SKILL.md (Skill nativa)")
+    print(f"[*] Workspace initialized at: {target_dir}")
+    print("    - .mcp.json (ctxfw MCP stdio server, merged)")
+    print("    - .agent/rules.yaml (agent rules)")
+    print("    - .agents/rules/firewall_laws.md (perimeter laws)")
+    print("    - .agents/skills/context-firewall/SKILL.md (skill)")
     return target_dir
+
+
+_INIT_KNOWN_FLAGS = {"--claude", "--global", "--repo", "--dry-run", "--detect-only", "-h", "--help"}
+_INSTALL_KNOWN_FLAGS = {"--claude", "--global", "--dry-run", "--detect-only", "--all", "-h", "--help"}
+
+
+def _reject_unknown_flags(args: List[str], known: set, prog: str) -> bool:
+    """Returns True (after printing an error) when an unknown option is present."""
+    unknown = [a for a in args if a.startswith("-") and a not in known]
+    if unknown:
+        sys.stderr.write(f"[ERROR] {prog}: unknown option(s): {' '.join(unknown)}. Run '{prog} --help'.\n")
+        return True
+    return False
+
+
+def _legacy_setup_tip() -> None:
+    sys.stderr.write(
+        "Tip: 'ctxfw setup' configures only the IDEs detected on this machine (add --dry-run to preview).\n"
+    )
 
 
 def handle_init_cli(argv: Optional[List[str]] = None) -> int:
@@ -325,12 +575,18 @@ def handle_init_cli(argv: Optional[List[str]] = None) -> int:
     args = list(argv) if argv is not None else []
     if any(arg in {"-h", "--help"} for arg in args):
         print("usage: ctxfw init [target_dir]")
-        print("\nInitialize sovereign agentic perimeter, rules, and skills in target directory.")
+        print("\nInitialize agent rules, MCP manifest, and skills in a target directory.")
         print("Without arguments, performs automated, idempotent MCP integration for Claude Desktop and Cursor.")
         print("  --claude             Zero-touch installation for Claude Code CLI (~/.claude.json) and Claude Desktop")
         print("  --global             Perform zero-touch onboarding across installed IDEs")
         print("  --repo [target_dir]  Deploy canonical SPEC.axioms.md and git pre-commit verification hook")
+        print("  --dry-run            Show what would change without writing")
+        print("  --detect-only        Configure only IDEs detected on this machine")
+        print("\nTip: 'ctxfw setup' is the recommended entry point (detects IDEs, supports --dry-run).")
         return 0
+
+    if _reject_unknown_flags(args, _INIT_KNOWN_FLAGS, "ctxfw init"):
+        return 2
 
     if "--claude" in args:
         from ctxfw.installer import install_claude_surfaces
@@ -345,14 +601,15 @@ def handle_init_cli(argv: Optional[List[str]] = None) -> int:
             print_defense_banner,
             run_global_init,
         )
-        print_defense_banner()
-        print(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}")
-        print(f"  {CLR_CYAN}CTXFW GLOBAL ZERO-TOUCH PROVISIONING // MULTI-IDE ARMORED INJECTION{CLR_RESET}")
-        print(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}")
-        res = run_global_init()
+        out = gate_stream(sys.stdout)
+        print_defense_banner(out)
+        out.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
+        out.write(f"  {CLR_CYAN}CTXFW GLOBAL ZERO-TOUCH SETUP (detected IDEs only){CLR_RESET}\n")
+        out.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
+        res = run_global_init(force_all=False)
         for act in res["actions"]:
-            print(f"  {CLR_EMERALD}[PASS]{CLR_RESET} {act}")
-        print(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}")
+            out.write(f"  {CLR_EMERALD}[PASS]{CLR_RESET} {act}\n")
+        out.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
         return 0
 
     if "--repo" in args:
@@ -364,17 +621,18 @@ def handle_init_cli(argv: Optional[List[str]] = None) -> int:
             print_defense_banner,
             init_repository_perimeter,
         )
-        print_defense_banner()
-        print(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}")
-        print(f"  {CLR_CYAN}CTXFW REPOSITORY ARMOR // CANONICAL AXIOMS & PRE-COMMIT SENTRY{CLR_RESET}")
-        print(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}")
+        out = gate_stream(sys.stdout)
+        print_defense_banner(out)
+        out.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
+        out.write(f"  {CLR_CYAN}CTXFW REPOSITORY SETUP (spec template & pre-commit gate){CLR_RESET}\n")
+        out.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
         repo_args = [a for a in args if a != "--repo" and not a.startswith("-")]
         target = Path(repo_args[0]).resolve() if repo_args else Path.cwd()
         handle_init_command(target)
         res = init_repository_perimeter(target)
         for msg in res["messages"]:
-            print(f"  {CLR_EMERALD}[ATTESTED]{CLR_RESET} {msg}")
-        print(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}")
+            out.write(f"  {CLR_EMERALD}[OK]{CLR_RESET} {msg}\n")
+        out.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
         return 0
 
     plain_args = [a for a in args if not a.startswith("-")]
@@ -383,19 +641,30 @@ def handle_init_cli(argv: Optional[List[str]] = None) -> int:
         handle_init_command(target)
         return 0
 
-    return run_init_mcp_agents()
+    code = run_init_mcp_agents(
+        detect_only="--detect-only" in args,
+        dry_run="--dry-run" in args,
+    )
+    _legacy_setup_tip()
+    return code
 
 
 def handle_install_cli(argv: Optional[List[str]] = None) -> int:
-    """Handles ctxfw install subcommand with --claude, --global, and multi-surface injection."""
+    """Handles ctxfw install/setup subcommands with --claude, --global, and multi-surface injection."""
     args = list(argv) if argv is not None else []
     if any(arg in {"-h", "--help"} for arg in args):
-        print("usage: ctxfw install [--claude] [--global]")
+        print("usage: ctxfw install [--claude] [--global] [--dry-run] [--detect-only]")
         print("\nInstall and wire Context Firewall into agentic IDEs & CLI environments.")
-        print("Without arguments, performs automated, idempotent MCP integration across all detected IDEs.")
+        print("Without arguments, performs automated, idempotent MCP integration for the standard IDE surfaces.")
         print("  --claude             Zero-touch installation for Claude Code CLI (~/.claude.json) and Claude Desktop")
         print("  --global             Perform zero-touch onboarding across installed IDEs")
+        print("  --dry-run            Show what would change without writing")
+        print("  --detect-only        Configure only IDEs detected on this machine")
+        print("\nTip: 'ctxfw setup' does the same with --detect-only enabled by default.")
         return 0
+
+    if _reject_unknown_flags(args, _INSTALL_KNOWN_FLAGS, "ctxfw install"):
+        return 2
 
     if "--claude" in args:
         from ctxfw.installer import install_claude_surfaces
@@ -410,18 +679,44 @@ def handle_install_cli(argv: Optional[List[str]] = None) -> int:
             print_defense_banner,
             run_global_init,
         )
-        print_defense_banner()
-        print(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}")
-        print(f"  {CLR_CYAN}CTXFW GLOBAL ZERO-TOUCH PROVISIONING // MULTI-IDE ARMORED INJECTION{CLR_RESET}")
-        print(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}")
-        res = run_global_init()
+        out = gate_stream(sys.stdout)
+        print_defense_banner(out)
+        out.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
+        out.write(f"  {CLR_CYAN}CTXFW GLOBAL ZERO-TOUCH SETUP (detected IDEs only){CLR_RESET}\n")
+        out.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
+        res = run_global_init(force_all=False)
         for act in res["actions"]:
-            print(f"  {CLR_EMERALD}[PASS]{CLR_RESET} {act}")
-        print(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}")
+            out.write(f"  {CLR_EMERALD}[PASS]{CLR_RESET} {act}\n")
+        out.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
         return 0
 
     from ctxfw.installer import install_mcp_servers
-    return install_mcp_servers()
+    code = install_mcp_servers(
+        detect_only="--detect-only" in args,
+        dry_run="--dry-run" in args,
+    )
+    if "--detect-only" not in args:
+        _legacy_setup_tip()
+    return code
+
+
+def handle_setup_cli(argv: Optional[List[str]] = None) -> int:
+    """`ctxfw setup`: like install, but configures only IDEs detected on this machine by default."""
+    args = list(argv) if argv is not None else []
+    if any(arg in {"-h", "--help"} for arg in args):
+        print("usage: ctxfw setup [--dry-run] [--all] [--claude] [--global] [--repo [dir]]")
+        print("\nDetect installed IDEs and wire the ctxfw MCP server into them (backups are always created).")
+        print("  --dry-run            Show what would change without writing")
+        print("  --all                Configure every supported surface, even if not detected")
+        print("  --claude             Claude Code CLI + Claude Desktop only")
+        print("  --global             Global rules/config across detected IDEs")
+        print("  --repo [dir]         Add SPEC.axioms.md template + pre-commit gate to a repository")
+        return 0
+    if "--repo" in args:
+        return handle_init_cli([a for a in args if a not in {"--all"}])
+    if "--all" not in args and "--claude" not in args and "--global" not in args and "--detect-only" not in args:
+        args.append("--detect-only")
+    return handle_install_cli([a for a in args if a != "--all"])
 
 
 def install_entrypoint() -> None:
@@ -430,20 +725,28 @@ def install_entrypoint() -> None:
 
 
 def run_doctor_cli(argv: Optional[List[str]] = None) -> int:
-    """Runs system health and isolation diagnostics."""
+    """Runs read-only system health and isolation diagnostics."""
     from ctxfw.installer import render_doctor_report, run_doctor
-    target: Optional[Path] = None
-    args = argv if argv is not None else sys.argv[1:]
-    plain = [a for a in args if not a.startswith("-")]
-    if plain:
-        target = Path(plain[0]).resolve()
+
+    parser = argparse.ArgumentParser(
+        prog="ctxfw doctor",
+        description="Read-only health, stdio isolation, and environment diagnostics.",
+    )
+    parser.add_argument("project_root", nargs="?", default=None, help="Optional repository to audit (spec, MCP perimeter, pre-commit hook)")
+    parser.add_argument("--json", action="store_true", help="Emit the report as JSON")
+    try:
+        ns = parser.parse_args(list(argv) if argv is not None else [])
+    except SystemExit as exc:
+        return int(exc.code or 0)
+
+    target: Optional[Path] = Path(ns.project_root).resolve() if ns.project_root else None
     report = run_doctor(project_root=target)
-    return render_doctor_report(report)
+    return render_doctor_report(report, as_json=ns.json)
 
 
 def doctor_entrypoint() -> None:
     """Dedicated entrypoint for ctxfw-doctor console script."""
-    sys.exit(run_doctor_cli())
+    sys.exit(run_doctor_cli(sys.argv[1:]))
 
 
 def init_entrypoint() -> None:
@@ -451,8 +754,8 @@ def init_entrypoint() -> None:
     sys.exit(handle_init_cli(sys.argv[1:]))
 
 
-def run_spec_verify(file_path_str: str) -> int:
-    """Evaluates a specification markdown brief and renders terminal summary."""
+def run_spec_verify(file_path_str: str, *, as_json: bool = False, as_sarif: bool = False) -> int:
+    """Evaluates a specification markdown brief and renders a scorecard (text, JSON, or SARIF)."""
     path = Path(file_path_str).resolve()
     if not path.is_file():
         sys.stderr.write(f"[ERROR] Specification file not found: {path}\n")
@@ -460,6 +763,22 @@ def run_spec_verify(file_path_str: str) -> int:
 
     content = path.read_text(encoding="utf-8")
     from ctxfw.sieve.engine import evaluate_specification
+
+    result = evaluate_specification(content)
+    exit_code = 0 if result.status == "VERIFIED" else 1
+
+    if as_sarif:
+        from ctxfw.cli.sarif import build_spec_sarif
+
+        print(json.dumps(build_spec_sarif(str(path), result), indent=2))
+        return exit_code
+
+    if as_json:
+        payload = result.model_dump()
+        payload["file"] = str(path)
+        print(json.dumps(payload, indent=2))
+        return exit_code
+
     from ctxfw.installer import (
         CLR_AMBER,
         CLR_CRIMSON,
@@ -470,36 +789,41 @@ def run_spec_verify(file_path_str: str) -> int:
         CLR_WHITE_BOLD,
     )
 
-    result = evaluate_specification(content)
-
-    sys.stdout.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
-    sys.stdout.write(f"  {CLR_CYAN}CTXFW SPECIFICATION SIEVE // AXIOMATIC DETERMINISM VERIFIER{CLR_RESET}\n")
-    sys.stdout.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
-    sys.stdout.write(f"Evaluated File:             {path}\n")
-    sys.stdout.write(f"ACI Score:                  {CLR_WHITE_BOLD}{result.aci_score:.4f}{CLR_RESET}\n")
-    sys.stdout.write(f"Negative Invariants Count:  {result.negative_invariants_count}\n")
-    sys.stdout.write(f"Extracted Clauses:\n")
+    out = gate_stream(sys.stdout)
+    rule = hr(72, sys.stdout)
+    out.write(section_header("CTXFW SPEC CHECK", "axiomatic determinism verifier", 72, sys.stdout))
+    out.write(f"Evaluated File:             {path}\n")
+    out.write(f"ACI Score:                  {CLR_WHITE_BOLD}{result.aci_score:.4f}{CLR_RESET}\n")
+    out.write(f"Negative Invariants Count:  {result.negative_invariants_count}\n")
+    out.write("Scorecard:\n")
+    bounds_ok = result.total_variables > 0 and result.explicit_bounds >= result.total_variables
+    out.write(f"  [{'x' if bounds_ok else ' '}] Bounds          {result.explicit_bounds}/{result.total_variables} variables bounded (weight 0.40)\n")
+    out.write(f"  [{'x' if result.has_state_machine else ' '}] FSM             states and explicit transitions (weight 0.30)\n")
+    out.write(f"  [{'x' if result.has_error_taxonomy else ' '}] Error taxonomy  at least 2 distinct error classes (weight 0.15)\n")
+    out.write(f"  [{'x' if result.formal_proof_included else ' '}] Verification    proof or attestation statement (weight 0.15)\n")
+    out.write("Extracted Clauses:\n")
     if result.extracted_never_clauses:
-        for idx, clause in enumerate(result.extracted_never_clauses, start=1):
-            sys.stdout.write(f"  {idx}. {clause}\n")
+        for idx, clause in enumerate(result.extracted_never_clauses[:25], start=1):
+            out.write(f"  {idx}. {clause}\n")
+        if len(result.extracted_never_clauses) > 25:
+            out.write(f"  ... and {len(result.extracted_never_clauses) - 25} more\n")
     else:
-        sys.stdout.write(f"  {CLR_GRAPHITE}(None detected){CLR_RESET}\n")
+        out.write(f"  {CLR_GRAPHITE}(None detected){CLR_RESET}\n")
 
-    sys.stdout.write(f"Manifest Hash (SHA-256):    {CLR_WHITE_BOLD}{result.manifest_hash}{CLR_RESET}\n")
-    sys.stdout.write(f"{CLR_GRAPHITE}" + "-" * 72 + f"{CLR_RESET}\n")
+    out.write(f"Manifest Hash (SHA-256):    {CLR_WHITE_BOLD}{result.manifest_hash}{CLR_RESET}\n")
+    out.write(f"Content SHA-256:            {result.spec_content_sha256}\n")
+    out.write(f"{rule}\n")
 
-    if result.status == "VERIFIED":
-        sys.stdout.write(f"Final Verdict:              {CLR_EMERALD}[PASS] SPECIFICATION VERIFIED{CLR_RESET}\n")
-        sys.stdout.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
-        return 0
+    if exit_code == 0:
+        out.write(f"Final Verdict:              {CLR_EMERALD}[PASS] SPECIFICATION VERIFIED{CLR_RESET}\n")
     else:
-        sys.stdout.write(f"Final Verdict:              {CLR_CRIMSON}[FAIL] SPECIFICATION QUARANTINED{CLR_RESET}\n")
+        out.write(f"Final Verdict:              {CLR_CRIMSON}[FAIL] SPECIFICATION QUARANTINED{CLR_RESET}\n")
         if result.remediation_notes:
-            sys.stdout.write(f"{CLR_AMBER}Remediation Notes:{CLR_RESET}\n")
+            out.write(f"{CLR_AMBER}Remediation Notes:{CLR_RESET}\n")
             for note in result.remediation_notes:
-                sys.stdout.write(f"  {CLR_AMBER}- {note}{CLR_RESET}\n")
-        sys.stdout.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
-        return 1
+                out.write(f"  {CLR_AMBER}- {note}{CLR_RESET}\n")
+    out.write(f"{rule}\n")
+    return exit_code
 
 
 def handle_spec_command(argv: list[str]) -> int:
@@ -511,29 +835,36 @@ def handle_spec_command(argv: list[str]) -> int:
     subparsers = parser.add_subparsers(dest="spec_command", help="Spec commands")
     verify_parser = subparsers.add_parser("verify", help="Verify a specification markdown brief")
     verify_parser.add_argument("file_path", help="Path to specification markdown brief")
+    verify_parser.add_argument("--json", action="store_true", help="Emit the evaluation as JSON")
+    verify_parser.add_argument("--sarif", action="store_true", help="Emit SARIF 2.1.0")
 
     if not argv or (len(argv) == 1 and argv[0] in {"-h", "--help"}):
         parser.print_help()
         return 0
 
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        return int(exc.code or 0)
 
     if args.spec_command == "verify":
-        return run_spec_verify(args.file_path)
-    else:
-        parser.print_help()
-        return 0
+        return run_spec_verify(args.file_path, as_json=args.json, as_sarif=args.sarif)
+    parser.print_help()
+    return 0
 
 
 def run_trace_verify(
     db_path_str: Optional[str] = None,
     session_id: Optional[str] = None,
+    *,
+    as_json: bool = False,
+    require_non_empty: bool = False,
 ) -> int:
     """
     Verifies backward integrity of the TraceKit hash-chained audit ledger.
-    Enforces:
-      - Invocación de ctxfw.audit.verifier.verify_chain sobre tracekit.db.
-      - Formats console output showing: chain status, total blocks audited, latest block digest, tamper_detected (True/False).
+    Reports chain status, blocks audited, latest block digest, and tamper state.
+    A `.tracekit.anchor` file (next to tracekit.db) pins a known block hash: if it exists, that hash must
+    still be present in the ledger or verification fails closed.
     """
     from ctxfw.audit.store import TRACEKIT_DB_NAME, resolve_tracekit_db_path
 
@@ -554,18 +885,64 @@ def run_trace_verify(
         CLR_WHITE_BOLD,
     )
 
+    anchor_hash: Optional[str] = None
+    anchor_file = db_path.parent / ".tracekit.anchor"
+    if anchor_file.is_file():
+        try:
+            txt = anchor_file.read_text(encoding="utf-8").strip()
+            anchor_hash = txt or None
+        except Exception:
+            anchor_hash = None
+
+    report: Dict[str, Any] = {
+        "database": str(db_path),
+        "chain_status": "VERIFIED_CLEAN (EMPTY)",
+        "total_blocks_audited": 0,
+        "latest_block_digest": None,
+        "tamper_detected": False,
+        "details": None,
+    }
+    known_hashes: set[str] = set()
+
+    def _emit(code: int) -> int:
+        tamper = bool(report["tamper_detected"])
+        if as_json:
+            print(json.dumps(report, indent=2))
+            return code
+        out = gate_stream(sys.stdout)
+        color = CLR_CRIMSON if tamper or report["chain_status"].startswith("EMPTY_LEDGER") else CLR_EMERALD
+        rule = "=" * 72
+        out.write(f"{CLR_GRAPHITE}{rule}{CLR_RESET}\n")
+        out.write(f"  {CLR_CYAN}CTXFW TRACEKIT LEDGER: HASH-CHAIN INTEGRITY VERIFIER{CLR_RESET}\n")
+        out.write(f"{CLR_GRAPHITE}{rule}{CLR_RESET}\n")
+        out.write(f"Database File:         {report['database']}\n")
+        out.write(f"Chain Status:          {color}{report['chain_status']}{CLR_RESET}\n")
+        out.write(f"Total Blocks Audited:  {CLR_WHITE_BOLD}{report['total_blocks_audited']}{CLR_RESET}\n")
+        out.write(f"Latest Block Digest:   {CLR_WHITE_BOLD}{report['latest_block_digest'] or 'None'}{CLR_RESET}\n")
+        out.write(f"Tamper Detected:       {color}{tamper}{CLR_RESET}\n")
+        if report["details"]:
+            out.write(f"{color}[!] Details:            {report['details']}{CLR_RESET}\n")
+        out.write(f"{CLR_GRAPHITE}{rule}{CLR_RESET}\n")
+        return code
+
+    def _finalize_clean() -> int:
+        """Apply anchor and --require-non-empty policy to a structurally clean ledger."""
+        if anchor_hash and (report["total_blocks_audited"] == 0 or anchor_hash not in known_hashes):
+            report["chain_status"] = "TAMPER_DETECTED (ANCHOR MISMATCH)"
+            report["tamper_detected"] = True
+            report["details"] = (
+                ".tracekit.anchor exists but its hash was not found in the ledger "
+                "(database missing, truncated, or replaced)"
+            )
+            return _emit(1)
+        if require_non_empty and report["total_blocks_audited"] == 0:
+            report["chain_status"] = "EMPTY_LEDGER_REJECTED"
+            report["details"] = "--require-non-empty was set and the ledger has no blocks"
+            return _emit(1)
+        return _emit(0)
+
     if not db_path.is_file():
-        sys.stdout.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
-        sys.stdout.write(f"  {CLR_CYAN}CTXFW TRACEKIT LEDGER // HASH-CHAIN INTEGRITY VERIFIER{CLR_RESET}\n")
-        sys.stdout.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
-        sys.stdout.write(f"Database File:         {db_path}\n")
-        sys.stdout.write(f"Chain Status:          {CLR_EMERALD}VERIFIED_CLEAN (EMPTY){CLR_RESET}\n")
-        sys.stdout.write(f"Total Blocks Audited:  {CLR_WHITE_BOLD}0{CLR_RESET}\n")
-        sys.stdout.write(f"Latest Block Digest:   {CLR_WHITE_BOLD}None{CLR_RESET}\n")
-        sys.stdout.write(f"Tamper Detected:       {CLR_EMERALD}False{CLR_RESET}\n")
-        sys.stdout.write("tamper_detected:       False\n")
-        sys.stdout.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
-        return 0
+        return _finalize_clean()
 
     import sqlite3
     from datetime import datetime, timezone
@@ -573,49 +950,27 @@ def run_trace_verify(
     from ctxfw.audit.verifier import apply_latch, fail_closed_audit, verify_chain
     from ctxfw.kernel.clock import SystemUtcClock
 
-    clock = SystemUtcClock()
-    now_ts = clock.now()
-
+    now_ts = SystemUtcClock().now()
     conn = None
     try:
         try:
-            uri = f"{db_path.as_uri()}?mode=ro"
-            conn = sqlite3.connect(uri, uri=True, timeout=5.0)
+            conn = sqlite3.connect(f"{db_path.as_uri()}?mode=ro", uri=True, timeout=5.0)
         except Exception:
             conn = sqlite3.connect(str(db_path), timeout=5.0)
 
         cursor = conn.cursor()
         tables = {r[0] for r in cursor.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         if not tables:
-            conn.close()
-            conn = None
-            sys.stdout.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
-            sys.stdout.write(f"  {CLR_CYAN}CTXFW TRACEKIT LEDGER // HASH-CHAIN INTEGRITY VERIFIER{CLR_RESET}\n")
-            sys.stdout.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
-            sys.stdout.write(f"Database File:         {db_path}\n")
-            sys.stdout.write(f"Chain Status:          {CLR_EMERALD}VERIFIED_CLEAN (EMPTY){CLR_RESET}\n")
-            sys.stdout.write(f"Total Blocks Audited:  {CLR_WHITE_BOLD}0{CLR_RESET}\n")
-            sys.stdout.write(f"Latest Block Digest:   {CLR_WHITE_BOLD}None{CLR_RESET}\n")
-            sys.stdout.write(f"Tamper Detected:       {CLR_EMERALD}False{CLR_RESET}\n")
-            sys.stdout.write("tamper_detected:       False\n")
-            sys.stdout.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
-            return 0
+            return _finalize_clean()
 
         if "tracekit_sessions" not in tables or "tracekit_audit_blocks" not in tables:
-            conn.close()
-            conn = None
-            sys.stdout.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
-            sys.stdout.write(f"  {CLR_CYAN}CTXFW TRACEKIT LEDGER // HASH-CHAIN INTEGRITY VERIFIER{CLR_RESET}\n")
-            sys.stdout.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
-            sys.stdout.write(f"Database File:         {db_path}\n")
-            sys.stdout.write(f"Chain Status:          {CLR_CRIMSON}TAMPER_DETECTED (SCHEMA CORRUPTED){CLR_RESET}\n")
-            sys.stdout.write(f"Total Blocks Audited:  {CLR_WHITE_BOLD}1{CLR_RESET}\n")
-            sys.stdout.write(f"Latest Block Digest:   {CLR_WHITE_BOLD}None{CLR_RESET}\n")
-            sys.stdout.write(f"Tamper Detected:       {CLR_CRIMSON}True{CLR_RESET}\n")
-            sys.stdout.write("tamper_detected:       True\n")
-            sys.stdout.write(f"{CLR_CRIMSON}[!] Tamper Details:     Missing sealed tables (tracekit_sessions / tracekit_audit_blocks){CLR_RESET}\n")
-            sys.stdout.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
-            return 1
+            report.update(
+                chain_status="TAMPER_DETECTED (SCHEMA CORRUPTED)",
+                total_blocks_audited=1,
+                tamper_detected=True,
+                details="Missing sealed tables (tracekit_sessions / tracekit_audit_blocks)",
+            )
+            return _emit(1)
 
         if session_id:
             sessions = cursor.execute(
@@ -623,40 +978,22 @@ def run_trace_verify(
                 (session_id,),
             ).fetchall()
             if not sessions:
-                conn.close()
-                conn = None
                 verdict = fail_closed_audit(session_id, now_ts)
-                sys.stdout.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
-                sys.stdout.write(f"  {CLR_CYAN}CTXFW TRACEKIT LEDGER // HASH-CHAIN INTEGRITY VERIFIER{CLR_RESET}\n")
-                sys.stdout.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
-                sys.stdout.write(f"Database File:         {db_path}\n")
-                sys.stdout.write(f"Chain Status:          {CLR_CRIMSON}TAMPER_DETECTED (SESSION NOT FOUND){CLR_RESET}\n")
-                sys.stdout.write(f"Total Blocks Audited:  {CLR_WHITE_BOLD}{verdict.total_blocks_audited}{CLR_RESET}\n")
-                sys.stdout.write(f"Latest Block Digest:   {CLR_WHITE_BOLD}None{CLR_RESET}\n")
-                sys.stdout.write(f"Tamper Detected:       {CLR_CRIMSON}True{CLR_RESET}\n")
-                sys.stdout.write("tamper_detected:       True\n")
-                sys.stdout.write(f"{CLR_CRIMSON}[!] Tamper Details:     Session {session_id} not found in ledger (fail-closed){CLR_RESET}\n")
-                sys.stdout.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
-                return 1
+                report.update(
+                    chain_status="TAMPER_DETECTED (SESSION NOT FOUND)",
+                    total_blocks_audited=verdict.total_blocks_audited,
+                    tamper_detected=True,
+                    details=f"Session {session_id} not found in ledger (fail-closed)",
+                )
+                return _emit(1)
         else:
             sessions = cursor.execute(
                 "SELECT session_id, genesis_hash FROM tracekit_sessions ORDER BY created_at ASC"
             ).fetchall()
 
         if not sessions:
-            conn.close()
-            conn = None
-            sys.stdout.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
-            sys.stdout.write(f"  {CLR_CYAN}CTXFW TRACEKIT LEDGER // HASH-CHAIN INTEGRITY VERIFIER{CLR_RESET}\n")
-            sys.stdout.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
-            sys.stdout.write(f"Database File:         {db_path}\n")
-            sys.stdout.write(f"Chain Status:          {CLR_EMERALD}VERIFIED_CLEAN (0 SESSIONS){CLR_RESET}\n")
-            sys.stdout.write(f"Total Blocks Audited:  {CLR_WHITE_BOLD}0{CLR_RESET}\n")
-            sys.stdout.write(f"Latest Block Digest:   {CLR_WHITE_BOLD}None{CLR_RESET}\n")
-            sys.stdout.write(f"Tamper Detected:       {CLR_EMERALD}False{CLR_RESET}\n")
-            sys.stdout.write("tamper_detected:       False\n")
-            sys.stdout.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
-            return 0
+            report["chain_status"] = "VERIFIED_CLEAN (0 SESSIONS)"
+            return _finalize_clean()
 
         total_audited = 0
         tamper_detected = False
@@ -689,6 +1026,7 @@ def run_trace_verify(
                         )
                     )
                     latest_digest = r[4]
+                    known_hashes.add(r[4])
             except Exception as parse_err:
                 verdict = fail_closed_audit(sid, now_ts)
                 tamper_detected = True
@@ -716,8 +1054,12 @@ def run_trace_verify(
                 broken_info = f"Session {sid} broken at block {verdict.broken_block_seq}"
                 break
 
-        conn.close()
-        conn = None
+        report["total_blocks_audited"] = total_audited
+        report["latest_block_digest"] = latest_digest
+        if tamper_detected:
+            report.update(chain_status="TAMPER_DETECTED", tamper_detected=True, details=broken_info)
+            return _emit(1)
+        report["chain_status"] = "VERIFIED_CLEAN"
     except Exception as err:
         sys.stderr.write(f"[ERROR] Failed to verify TraceKit database: {err}\n")
         return 1
@@ -728,23 +1070,7 @@ def run_trace_verify(
             except Exception:
                 pass
 
-    chain_status = "TAMPER_DETECTED" if tamper_detected else "VERIFIED_CLEAN"
-    status_color = CLR_CRIMSON if tamper_detected else CLR_EMERALD
-
-    sys.stdout.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
-    sys.stdout.write(f"  {CLR_CYAN}CTXFW TRACEKIT LEDGER // HASH-CHAIN INTEGRITY VERIFIER{CLR_RESET}\n")
-    sys.stdout.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
-    sys.stdout.write(f"Database File:         {db_path}\n")
-    sys.stdout.write(f"Chain Status:          {status_color}{chain_status}{CLR_RESET}\n")
-    sys.stdout.write(f"Total Blocks Audited:  {CLR_WHITE_BOLD}{total_audited}{CLR_RESET}\n")
-    sys.stdout.write(f"Latest Block Digest:   {CLR_WHITE_BOLD}{latest_digest or 'None'}{CLR_RESET}\n")
-    sys.stdout.write(f"Tamper Detected:       {status_color}{tamper_detected}{CLR_RESET}\n")
-    sys.stdout.write(f"tamper_detected:       {tamper_detected}\n")
-    if tamper_detected and broken_info:
-        sys.stdout.write(f"{CLR_CRIMSON}[!] Tamper Details:     {broken_info}{CLR_RESET}\n")
-    sys.stdout.write(f"{CLR_GRAPHITE}========================================================================{CLR_RESET}\n")
-
-    return 1 if tamper_detected else 0
+    return _finalize_clean()
 
 
 def handle_trace_command(argv: list[str]) -> int:
@@ -757,6 +1083,8 @@ def handle_trace_command(argv: list[str]) -> int:
     verify_parser = subparsers.add_parser("verify", help="Verify hash chain backward consistency")
     verify_parser.add_argument("--db", type=str, default=None, help="Path to tracekit.db SQLite database")
     verify_parser.add_argument("--session", "-s", type=str, default=None, help="Optional session ID to verify")
+    verify_parser.add_argument("--json", action="store_true", help="Emit JSON")
+    verify_parser.add_argument("--require-non-empty", action="store_true", help="Fail when the ledger contains no blocks")
 
     if not argv or (len(argv) == 1 and argv[0] in {"-h", "--help"}):
         parser.print_help()
@@ -764,10 +1092,14 @@ def handle_trace_command(argv: list[str]) -> int:
 
     args = parser.parse_args(argv)
     if args.trace_subcommand == "verify":
-        return run_trace_verify(db_path_str=args.db, session_id=args.session)
-    else:
-        parser.print_help()
-        return 0
+        return run_trace_verify(
+            db_path_str=args.db,
+            session_id=args.session,
+            as_json=args.json,
+            require_non_empty=args.require_non_empty,
+        )
+    parser.print_help()
+    return 0
 
 
 def handle_config_command(argv: list[str]) -> int:
@@ -1180,6 +1512,17 @@ def merge_team_reports(json_paths: List[str | Path]) -> str:
     """
     if not json_paths:
         raise ValueError("DETERMINISTIC_VALIDATION_ERROR: At least one JSON file is required for --team-merge.")
+    expanded: List[str | Path] = []
+    for raw_entry in json_paths:
+        entry = Path(raw_entry)
+        if entry.is_dir():
+            found = sorted(entry.glob("*.json"))
+            if not found:
+                raise ValueError(f"DETERMINISTIC_VALIDATION_ERROR: No *.json snapshots found in directory: {entry.name}")
+            expanded.extend(found)
+        else:
+            expanded.append(entry)
+    json_paths = expanded
     if len(json_paths) > 500:
         raise ValueError("DETERMINISTIC_VALIDATION_ERROR: Cannot merge more than 500 snapshots at once.")
 
@@ -1394,11 +1737,56 @@ def handle_report_command(argv: list[str]) -> int:
     return 0
 
 
+def _detect_non_python_files(diff_text: str) -> List[str]:
+    """Returns changed paths in a unified diff that the static Python checks cannot inspect."""
+    import re
+
+    skipped: List[str] = []
+
+    def _add(path: str) -> None:
+        clean = path.split("\t", 1)[0].strip()
+        if clean.startswith(("a/", "b/")):
+            clean = clean[2:]
+        if not clean or clean == "/dev/null" or clean.endswith(".py") or clean in skipped:
+            return
+        skipped.append(clean)
+
+    for m in re.finditer(r"^diff --git a/(?P<a>.+?) b/(?P<b>.+?)$", diff_text, re.MULTILINE):
+        _add(m.group("b"))
+    for m in re.finditer(r"^\+\+\+ (?P<p>.+?)\s*$", diff_text, re.MULTILINE):
+        _add(m.group("p"))
+    return skipped
+
+
+def _seal_gate_in_tracekit(diff_text: str, verdict: str, state: str, eval_id: str, delta: int) -> None:
+    """Best-effort: append the gate verdict to the local hash-chained TraceKit ledger."""
+    try:
+        from ctxfw.audit.store import TraceKitStore, resolve_tracekit_db_path
+        from ctxfw.kernel.clock import SystemUtcClock
+        from ctxfw.swegate.contracts import sha256_hex
+
+        store = TraceKitStore(resolve_tracekit_db_path(), clock=SystemUtcClock())
+        try:
+            store.record_step(
+                session_id=f"SES-gate-{sha256_hex(diff_text)[:12]}",
+                user_prompt="ctxfw gate: local diff verification",
+                plan_summary="SWE-Gate CLI verification",
+                tool_or_file="swe_gate.cli",
+                payload=f"CLI_GATE_{verdict}: eval_id={eval_id} state={state} delta={delta}",
+            )
+        finally:
+            store.close()
+    except Exception:
+        pass
+
+
 def handle_gate_command(argv: list[str]) -> int:
     """
-    Handles `ctxfw gate` CI/CD PR architectural & non-functional regression verifier.
-    Enforces AXIOM-V41-5: Fail-closed exit code 1 on any architectural violation,
-    failed functional test, or malformed diff.
+    Handles `ctxfw gate` (also `ctxfw check diff`): local, Apache-2.0 architectural diff verification.
+
+    Without --tests-passed/--tests-failed only the static architectural checks run
+    (functional tests are reported as NOT_SUPPLIED). Exit code 1 on any violation or malformed diff.
+    A Team license is required only for --github-summary.
     """
     import subprocess
     from ctxfw.storage.cache import get_canonical_cache_path, resolve_project_identity
@@ -1409,50 +1797,61 @@ def handle_gate_command(argv: list[str]) -> int:
         GateState,
         GateVerdict,
         PatchMetadataDTO,
+        ViolationType,
+        format_violation,
         sha256_hex,
     )
     from ctxfw.swegate.gate import SweGateVerifier
+    from ctxfw.swegate.inspector import SweGateInspector
     from ctxfw.swegate.store import SweGateStore
 
     parser = argparse.ArgumentParser(
         prog="ctxfw gate",
-        description="Run SWE-Gate deterministic CI/CD pull request verification against architectural regressions.",
+        description="Verify a unified diff against architectural constraints (type-ignore bans, import bans, complexity budget).",
     )
     parser.add_argument("--diff", type=str, default=None, help="Path to unified diff file (or '-' for stdin). Defaults to git diff.")
     parser.add_argument("--staged", action="store_true", help="Inspect staged git diff (`git diff --cached`)")
     parser.add_argument("--base", type=str, default=None, help="Git base ref for diff (e.g. origin/main)")
-    parser.add_argument("--commit-sha", type=str, default=None, help="40-char commit SHA (defaults to HEAD or deterministic hash)")
+    parser.add_argument("--commit-sha", type=str, default=None, help="40-char commit SHA (defaults to a hash of the diff)")
     parser.add_argument("--pr-id", type=int, default=1, help="Pull Request numeric ID (default: 1)")
     parser.add_argument("--author-kind", type=str, default="AGENT", choices=["AGENT", "HUMAN"], help="Patch author type")
-    parser.add_argument("--tests-passed", type=int, default=1, help="Count of passed functional tests")
-    parser.add_argument("--tests-failed", type=int, default=0, help="Count of failed functional tests")
+    parser.add_argument("--tests-passed", type=int, default=None, help="Count of passed functional tests (omit for static-only checks)")
+    parser.add_argument("--tests-failed", type=int, default=None, help="Count of failed functional tests (omit for static-only checks)")
     parser.add_argument("--max-cyclomatic-delta", type=int, default=10, help="Maximum allowed net cyclomatic complexity increase")
     parser.add_argument("--allow-type-ignore", action="store_true", help="Permit `# type: ignore` annotations in added lines")
     parser.add_argument("--disallow-import", action="append", default=[], help="Disallow module import (may be specified multiple times)")
+    parser.add_argument("--fail-on-unsupported", action="store_true", help="Fail when the diff touches non-Python files the static checks cannot inspect")
     parser.add_argument("--repo-name", type=str, default=None, help="Repository slug (auto-detected from workspace if omitted)")
-    parser.add_argument("--license-key", type=str, default=None, help="Team/Enterprise license key (or set CTXFW_LICENSE_KEY)")
+    parser.add_argument("--license-key", type=str, default=None, help="Team license key (only needed with --github-summary; or set CTXFW_LICENSE_KEY)")
     parser.add_argument("--json", action="store_true", help="Emit structured JSON output")
-    parser.add_argument("--github-summary", action="store_true", help="Append Markdown verdict to $GITHUB_STEP_SUMMARY")
+    parser.add_argument("--sarif", action="store_true", help="Emit SARIF 2.1.0 output")
+    parser.add_argument("--github-summary", action="store_true", help="Append Markdown verdict to $GITHUB_STEP_SUMMARY (Team license)")
 
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        return int(exc.code or 0)
 
-    from ctxfw.finops.licensing import verify_license_key
-
-    lic = verify_license_key(args.license_key)
-    if not lic.is_valid:
-        sys.stderr.write(f"{lic.message}\n")
+    def _fail(code: str, message: str) -> int:
+        sys.stderr.write(f"{message}\n")
         if args.json:
-            print(
-                json.dumps(
-                    {
-                        "verdict": "LICENSE_REQUIRED",
-                        "state": lic.status.value,
-                        "message": lic.message,
-                    },
-                    indent=2,
-                )
-            )
+            print(json.dumps({"verdict": code, "state": "REJECTED_INVALID", "message": message}, indent=2))
+        elif args.sarif:
+            from ctxfw.cli.sarif import build_gate_sarif
+
+            print(json.dumps(build_gate_sarif("workspace", [f"{code}|{message[:120]}"]), indent=2))
         return 1
+
+    lic = None
+    if args.github_summary:
+        from ctxfw.finops.licensing import verify_license_key
+
+        lic = verify_license_key(args.license_key)
+        if not lic.is_valid:
+            sys.stderr.write(f"{lic.message}\n")
+            if args.json:
+                print(json.dumps({"verdict": "LICENSE_REQUIRED", "state": lic.status.value, "message": lic.message}, indent=2))
+            return 1
 
     # 1. Resolve unified diff text
     diff_text: Optional[str] = None
@@ -1462,8 +1861,7 @@ def handle_gate_command(argv: list[str]) -> int:
         else:
             diff_path = Path(args.diff)
             if not diff_path.is_file():
-                sys.stderr.write(f"[SWE-GATE ERROR] Diff file not found: {args.diff}\n")
-                return 1
+                return _fail("DIFF_NOT_FOUND", f"[SWE-GATE ERROR] Diff file not found: {args.diff}")
             diff_text = diff_path.read_text(encoding="utf-8")
     else:
         git_cmd = ["git", "diff"]
@@ -1476,13 +1874,14 @@ def handle_gate_command(argv: list[str]) -> int:
         try:
             proc = subprocess.run(git_cmd, capture_output=True, text=True, check=False)
             diff_text = proc.stdout
+            if proc.returncode != 0:
+                return _fail("GIT_ERROR", f"[SWE-GATE ERROR] git diff failed: {proc.stderr.strip()[:200]}")
         except Exception as exc:
-            sys.stderr.write(f"[SWE-GATE ERROR] Failed to invoke git diff: {exc}\n")
-            return 1
+            return _fail("GIT_ERROR", f"[SWE-GATE ERROR] Failed to invoke git diff: {exc}")
 
     if not isinstance(diff_text, str) or not diff_text.strip():
-        sys.stderr.write("[SWE-GATE REJECTED] Empty or missing unified diff (fail-closed).\n")
-        return 1
+        return _fail("EMPTY_DIFF", "[SWE-GATE REJECTED] Empty or missing unified diff (fail-closed).")
+    diff_text = diff_text.lstrip("\ufeff").replace("\r\n", "\n")
 
     # 2. Resolve commit SHA and repository identity
     commit_sha = args.commit_sha
@@ -1503,20 +1902,6 @@ def handle_gate_command(argv: list[str]) -> int:
         meta = None
 
     try:
-        fv = (
-            FunctionalVerdict.PASSED
-            if (args.tests_failed == 0 and args.tests_passed >= 1)
-            else FunctionalVerdict.FAILED
-        )
-        functional = FunctionalTestResultDTO(
-            tests_passed=args.tests_passed,
-            tests_failed=args.tests_failed,
-            functional_verdict=fv,
-        )
-    except Exception:
-        functional = None
-
-    try:
         disallowed = tuple(dict.fromkeys(m.strip() for m in (args.disallow_import or []) if m.strip()))
         rule = ArchitecturalConstraintRuleDTO(
             rule_id="RULE-cli-gate",
@@ -1527,97 +1912,166 @@ def handle_gate_command(argv: list[str]) -> int:
     except Exception:
         rule = None
 
-    audit, trace = SweGateVerifier.evaluate_traced(meta, functional, rule, diff_text)
-    final_state = trace[-1] if trace else GateState.REJECTED_INVALID
+    skipped_non_python = _detect_non_python_files(diff_text)
+    static_only = args.tests_passed is None and args.tests_failed is None
+    tests_passed = 0 if args.tests_passed is None else args.tests_passed
+    tests_failed = 0 if args.tests_failed is None else args.tests_failed
 
-    # 3. Persist evaluation in SweGateStore & seal in TraceKitStore
-    eval_id = "EVL-unrecorded"
-    try:
-        env_db = os.environ.get("CTXFW_SWEGATE_DB")
-        db_path = Path(env_db) if env_db else (Path(get_canonical_cache_path()).parent / "swegate.db")
-        db_path.parent.mkdir(parents=True, exist_ok=True)
-        store = SweGateStore(db_path)
+    eval_id = "EVL-static-only" if static_only else "EVL-unrecorded"
+    invalid_input = False
+    is_functional_passed: Optional[bool] = None
+
+    if static_only:
+        # Static architectural checks only: no functional test counts are fabricated.
         try:
-            repo_id = store.register_repository(repo_name)
-            fallback_meta = (
-                meta
-                if isinstance(meta, PatchMetadataDTO)
-                else PatchMetadataDTO(
-                    commit_sha=sha256_hex(diff_text)[:40],
-                    author_kind="AGENT",
-                    pr_id=1,
-                    diff_size_bytes=max(1, len(diff_text.encode("utf-8"))),
+            if meta is None or rule is None:
+                raise ValueError("VALIDATION_FAIL")
+            cyclomatic_delta, violations = SweGateInspector.inspect(meta, rule, diff_text)
+            violations = tuple(violations)
+        except (ValueError, TypeError):
+            cyclomatic_delta, invalid_input = 0, True
+            violations = (format_violation(ViolationType.INVALID_INPUT, "patch"),)
+        if args.fail_on_unsupported:
+            violations = violations + tuple(f"UNSUPPORTED_LANGUAGE|{p}" for p in skipped_non_python)
+        is_allowed = len(violations) == 0
+        final_state_value = "PASS_GATE" if is_allowed else ("REJECTED_INVALID" if invalid_input else "REJECT_GATE")
+        verdict_value = GateVerdict.ALLOW_MERGE.value if is_allowed else GateVerdict.REJECT_ARCHITECTURAL_VIOLATION.value
+    else:
+        try:
+            fv = (
+                FunctionalVerdict.PASSED
+                if (tests_failed == 0 and tests_passed >= 1)
+                else FunctionalVerdict.FAILED
+            )
+            functional = FunctionalTestResultDTO(
+                tests_passed=tests_passed,
+                tests_failed=tests_failed,
+                functional_verdict=fv,
+            )
+        except Exception:
+            functional = None
+
+        audit, trace = SweGateVerifier.evaluate_traced(meta, functional, rule, diff_text)
+        final_state = trace[-1] if trace else GateState.REJECTED_INVALID
+
+        try:
+            env_db = os.environ.get("CTXFW_SWEGATE_DB")
+            db_path = Path(env_db) if env_db else (Path(get_canonical_cache_path()).parent / "swegate.db")
+            db_path.parent.mkdir(parents=True, exist_ok=True)
+            store = SweGateStore(db_path)
+            try:
+                repo_id = store.register_repository(repo_name)
+                fallback_meta = (
+                    meta
+                    if isinstance(meta, PatchMetadataDTO)
+                    else PatchMetadataDTO(
+                        commit_sha=sha256_hex(diff_text)[:40],
+                        author_kind="AGENT",
+                        pr_id=1,
+                        diff_size_bytes=max(1, len(diff_text.encode("utf-8"))),
+                    )
                 )
-            )
-            decided = (
-                final_state
-                if final_state in (GateState.DECIDED_PASS, GateState.DECIDED_REJECT)
-                else GateState.DECIDED_REJECT
-            )
-            rec_id, committed_state, _ = store.record_evaluation(
-                repo_id, fallback_meta, audit, decided_state=decided
-            )
-            if rec_id:
-                eval_id = rec_id
-            if final_state in (GateState.DECIDED_PASS, GateState.DECIDED_REJECT):
-                final_state = committed_state
-        finally:
-            store.close()
-    except Exception:
-        pass
+                decided = (
+                    final_state
+                    if final_state in (GateState.DECIDED_PASS, GateState.DECIDED_REJECT)
+                    else GateState.DECIDED_REJECT
+                )
+                rec_id, committed_state, _ = store.record_evaluation(
+                    repo_id, fallback_meta, audit, decided_state=decided
+                )
+                if rec_id:
+                    eval_id = rec_id
+                if final_state in (GateState.DECIDED_PASS, GateState.DECIDED_REJECT):
+                    final_state = committed_state
+            finally:
+                store.close()
+        except Exception:
+            pass
 
-    is_allowed = (
-        audit.gate_verdict is GateVerdict.ALLOW_MERGE
-        and final_state is GateState.PASS_GATE
-    )
+        violations = tuple(audit.architectural_violations)
+        if args.fail_on_unsupported:
+            violations = violations + tuple(f"UNSUPPORTED_LANGUAGE|{p}" for p in skipped_non_python)
+        cyclomatic_delta = audit.cyclomatic_delta
+        is_functional_passed = audit.is_functional_passed
+        is_allowed = (
+            audit.gate_verdict is GateVerdict.ALLOW_MERGE
+            and final_state is GateState.PASS_GATE
+            and not (args.fail_on_unsupported and skipped_non_python)
+        )
+        final_state_value = final_state.value
+        verdict_value = GateVerdict.ALLOW_MERGE.value if is_allowed else GateVerdict.REJECT_ARCHITECTURAL_VIOLATION.value
 
-    result_payload = {
-        "verdict": audit.gate_verdict.value,
-        "state": final_state.value,
+    _seal_gate_in_tracekit(diff_text, verdict_value, final_state_value, eval_id, cyclomatic_delta)
+
+    result_payload: Dict[str, Any] = {
+        "verdict": verdict_value,
+        "state": final_state_value,
         "evaluation_id": eval_id,
         "repository": repo_name,
         "commit_sha": commit_sha,
-        "is_functional_passed": audit.is_functional_passed,
-        "cyclomatic_delta": audit.cyclomatic_delta,
+        "static_only": static_only,
+        "functional_tests": "NOT_SUPPLIED" if static_only else {"passed": tests_passed, "failed": tests_failed},
+        "is_functional_passed": is_functional_passed,
+        "cyclomatic_delta": cyclomatic_delta,
         "max_cyclomatic_delta": args.max_cyclomatic_delta,
-        "architectural_violations": list(audit.architectural_violations),
-        "license": {
+        "architectural_violations": list(violations),
+        "skipped_non_python_files": skipped_non_python,
+    }
+    if lic is not None:
+        result_payload["license"] = {
             "id": lic.license_id,
             "org": lic.org,
             "tier": lic.tier.value if lic.tier else None,
             "days_remaining": lic.days_remaining,
-        },
-    }
+        }
 
+    functional_line = (
+        "NOT_SUPPLIED (static architectural checks only)"
+        if static_only
+        else f"{'PASSED' if is_functional_passed else 'FAILED'} (+{tests_passed} / -{tests_failed})"
+    )
     md_lines = [
         f"## SWE-Gate CI Verification // `{'ALLOW_MERGE' if is_allowed else 'REJECTED'}`",
         "",
-        f"- **License Attestation:** `{lic.message}`",
         f"- **Repository:** `{repo_name}`",
         f"- **Evaluation ID:** `{eval_id}`",
-        f"- **Verdict:** `{audit.gate_verdict.value}` (`{final_state.value}`)",
-        f"- **Functional Tests Passed:** `{audit.is_functional_passed}` (`+{args.tests_passed}` / `-{args.tests_failed}`)",
-        f"- **Cyclomatic Complexity Delta:** `{audit.cyclomatic_delta:+d}` (max allowed: `{args.max_cyclomatic_delta:+d}`)",
+        f"- **Verdict:** `{verdict_value}` (`{final_state_value}`)",
+        f"- **Functional Tests:** {functional_line}",
+        f"- **Cyclomatic Complexity Delta:** `{cyclomatic_delta:+d}` (max allowed: `{args.max_cyclomatic_delta:+d}`)",
     ]
-    if audit.architectural_violations:
+    if lic is not None:
+        md_lines.insert(2, f"- **License:** `{lic.message}`")
+    if violations:
         md_lines.append("- **Architectural Violations Detected:**")
-        for v in audit.architectural_violations:
+        for v in violations:
             md_lines.append(f"  - `{v}`")
     else:
         md_lines.append("- **Architectural Violations Detected:** `0 (Clean)`")
+    if skipped_non_python:
+        md_lines.append(f"- **Non-Python files not inspected:** {len(skipped_non_python)}")
     md_summary = "\n".join(md_lines) + "\n"
 
     summary_env = os.environ.get("GITHUB_STEP_SUMMARY")
-    if (args.github_summary or summary_env) and summary_env:
+    if args.github_summary and summary_env:
         try:
             with open(summary_env, "a", encoding="utf-8") as sf:
                 sf.write(md_summary + "\n")
         except Exception:
             pass
 
-    if args.json:
+    if args.sarif:
+        from ctxfw.cli.sarif import build_gate_sarif
+
+        print(json.dumps(build_gate_sarif(repo_name, violations, args.diff), indent=2))
+    elif args.json:
         print(json.dumps(result_payload, indent=2))
     else:
+        if skipped_non_python:
+            shown = ", ".join(skipped_non_python[:5]) + (" ..." if len(skipped_non_python) > 5 else "")
+            sys.stderr.write(
+                f"[NOTE] Static Python checks skipped {len(skipped_non_python)} non-Python file(s): {shown} "
+                "(use --fail-on-unsupported to enforce).\n"
+            )
         print(md_summary)
 
     return 0 if is_allowed else 1
@@ -1625,34 +2079,44 @@ def handle_gate_command(argv: list[str]) -> int:
 
 def handle_license_command(argv: list[str]) -> int:
     """
-    Handles `ctxfw license [status|activate|issue]` subcommands.
+    Handles `ctxfw license [status|activate]`. The `issue` subcommand exists only for the
+    vendor environment (CTXFW_INTERNAL_VENDOR_CLI=1) and is hidden from end users.
     """
     from ctxfw.finops.licensing import issue_license_key, verify_license_key
 
+    vendor_mode = os.environ.get("CTXFW_INTERNAL_VENDOR_CLI") == "1"
+
     parser = argparse.ArgumentParser(
         prog="ctxfw license",
-        description="Verify, activate, or issue CTXFW Team Squad / Enterprise licenses.",
+        description="Verify or activate a CTXFW Team Governance license.",
     )
     sub = parser.add_subparsers(dest="action")
 
-    st_p = sub.add_parser("status", help="Verify active Team/Enterprise license status")
+    st_p = sub.add_parser("status", help="Verify active Team license status")
     st_p.add_argument("--key", type=str, default=None, help="Explicit license key to inspect")
     st_p.add_argument("--json", action="store_true", help="Emit JSON status")
 
-    act_p = sub.add_parser("activate", help="Persist a Team/Enterprise license key to ~/.ctxfw/license.key")
+    act_p = sub.add_parser("activate", help="Persist a Team license key to ~/.ctxfw/license.key")
     act_p.add_argument("key", type=str, help="CTXFW license key string")
 
-    iss_p = sub.add_parser("issue", help="Sign and emit a new license key (requires CTXFW_MASTER_PRIVATE_KEY)")
-    iss_p.add_argument("--org", type=str, required=True, help="Organization or squad name")
-    iss_p.add_argument("--tier", type=str, default="TEAM_TRIAL", choices=["TEAM_TRIAL", "TEAM_PRO", "ENTERPRISE"], help="License tier")
-    iss_p.add_argument("--days", type=int, default=7, help="Validity duration in days (default: 7)")
-    iss_p.add_argument("--id", dest="license_id", type=str, default=None, help="Optional custom license ID (e.g. LIC-ACME-01)")
-    iss_p.add_argument("--max-devs", type=int, default=15, help="Max developers in squad (default: 15)")
-    iss_p.add_argument("--max-repos", type=int, default=5, help="Max CI/CD repositories (default: 5)")
+    if vendor_mode:
+        iss_p = sub.add_parser("issue", help="Sign and emit a new license key (requires CTXFW_MASTER_PRIVATE_KEY)")
+        iss_p.add_argument("--org", type=str, required=True, help="Organization or squad name")
+        iss_p.add_argument("--tier", type=str, default="TEAM_TRIAL", choices=["TEAM_TRIAL", "TEAM_PRO", "ENTERPRISE"], help="License tier")
+        iss_p.add_argument("--days", type=int, default=7, help="Validity duration in days (default: 7)")
+        iss_p.add_argument("--id", dest="license_id", type=str, default=None, help="Optional custom license ID")
+        iss_p.add_argument("--max-devs", type=int, default=15, help="Max developers in squad (default: 15)")
+        iss_p.add_argument("--max-repos", type=int, default=5, help="Max CI/CD repositories (default: 5)")
 
     if not argv:
         argv = ["status"]
-    args = parser.parse_args(argv)
+    if argv[0] == "issue" and not vendor_mode:
+        sys.stderr.write("[ERROR] 'ctxfw license issue' is restricted to internal vendor environments.\n")
+        return 1
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        return int(exc.code or 0)
 
     if args.action == "activate":
         lic = verify_license_key(args.key)
@@ -1689,31 +2153,162 @@ def handle_license_command(argv: list[str]) -> int:
     return 0 if lic.is_valid else 1
 
 
+_OVERVIEW = f"""ctxfw {__version__}: local context firewall for AI coding agents
+
+Usage: ctxfw <command> [options]
+
+Commands:
+  pack     Compact a file and its local imports into an AST context bundle
+  scan     Screen a file or stdin for prompt injection and hidden Unicode
+  check    Verify specs, diffs, and the audit ledger (check spec | diff | ledger | ci)
+  setup    Wire the MCP server into detected coding agents (--dry-run to preview)
+  doctor   Read-only health and isolation diagnostics (--json)
+  serve    Run local servers (serve mcp | proxy | service)
+  stats    Token savings and reports (stats audit | benchmark | report)
+
+Also: config, license. Older names still work: mcp, proxy, service, ci, gate, audit, trace,
+spec, benchmark, report, init, install, mode.
+
+Quickstart:
+  ctxfw doctor
+  ctxfw pack path/to/file.py
+  ctxfw scan untrusted.txt
+
+Docs: https://github.com/heuristicolab/ctxfw
+"""
+
+
+def _call_legacy_main(entry: Any, rest: List[str]) -> None:
+    """Runs a legacy argparse-based `main()` with `rest` as its argv."""
+    sys.argv = [sys.argv[0]] + list(rest)
+    entry()
+
+
+def _run_mcp(rest: List[str]) -> None:
+    if rest and rest[0] in {"-h", "--help"}:
+        print("usage: ctxfw mcp\n\nStart the stdio Model Context Protocol (MCP) server. Normally launched by your IDE.")
+        return
+    try:
+        if sys.stdin is not None and sys.stdin.isatty():
+            sys.stderr.write(
+                "[ctxfw mcp] Listening for JSON-RPC 2.0 frames on stdio (Ctrl+C to stop). "
+                "Configure your IDE with 'ctxfw setup'.\n"
+            )
+    except Exception:
+        pass
+    from ctxfw.mcp import main as mcp_main
+
+    mcp_main()
+
+
+def handle_serve_command(argv: Optional[List[str]] = None) -> int:
+    """`ctxfw serve <mcp|proxy|service>`: run local runtime servers."""
+    rest = list(argv) if argv is not None else []
+    if not rest or rest[0] in {"-h", "--help"}:
+        print("usage: ctxfw serve <mcp | proxy | service> [options]\n")
+        print("  mcp      Stdio MCP server (what your IDE launches)")
+        print("  proxy    Local reverse proxy on 127.0.0.1:8765 (needs: pip install \"ctxfw[proxy]\")")
+        print("  service  Install/manage the proxy as a background service")
+        return 0
+    target, tail = rest[0], rest[1:]
+    if target == "mcp":
+        _run_mcp(tail)
+        return 0
+    if target == "proxy":
+        from ctxfw.proxy import main as proxy_main
+
+        _call_legacy_main(proxy_main, tail)
+        return 0
+    if target == "service":
+        from ctxfw.service import handle_service_command
+
+        return handle_service_command(tail)
+    sys.stderr.write(f"[ERROR] Unknown serve target '{target}'. Use: mcp, proxy, or service.\n")
+    return 2
+
+
+def handle_check_command(argv: Optional[List[str]] = None) -> int:
+    """`ctxfw check <spec|diff|ledger|ci>`: local verification gates."""
+    rest = list(argv) if argv is not None else []
+    if not rest or rest[0] in {"-h", "--help"}:
+        print("usage: ctxfw check <spec | diff | ledger | ci> [options]\n")
+        print("  spec <file>   Verify a specification brief (bounds, FSM, error taxonomy, >= 5 negative invariants)")
+        print("  diff          Verify a unified diff against architectural constraints (free, local)")
+        print("  ledger        Verify the hash-chained audit ledger")
+        print("  ci            PR dependency and token impact summary")
+        return 0
+    target, tail = rest[0], rest[1:]
+    if target == "spec":
+        return handle_spec_command(["verify"] + tail)
+    if target == "diff":
+        return handle_gate_command(tail)
+    if target == "ledger":
+        return handle_trace_command(["verify"] + tail)
+    if target == "ci":
+        from ctxfw.gatekeeper import main as gatekeeper_main
+
+        _call_legacy_main(gatekeeper_main, tail)
+        return 0
+    sys.stderr.write(f"[ERROR] Unknown check target '{target}'. Use: spec, diff, ledger, or ci.\n")
+    return 2
+
+
+def handle_stats_command(argv: Optional[List[str]] = None) -> int:
+    """`ctxfw stats [audit|benchmark|report]`: local token savings, benchmarks, and reports."""
+    rest = list(argv) if argv is not None else []
+    if rest and rest[0] in {"-h", "--help"}:
+        print("usage: ctxfw stats [audit | benchmark | report] [options]\n")
+        print("  audit      Token savings from the local ledger (default)")
+        print("  benchmark  Profile token reduction on a path")
+        print("  report     Shareable ROI report, JSON export, team merge")
+        return 0
+    target = rest[0] if rest else "audit"
+    tail = rest[1:] if rest else []
+    if target in {"audit", "benchmark", "report"}:
+        pass
+    else:
+        target, tail = "audit", rest
+    if target == "benchmark":
+        parser = build_parser()
+        parsed = parser.parse_args(["benchmark"] + tail)
+        return int(parsed.func(parsed))
+    if target == "report":
+        return handle_report_command(tail)
+    from ctxfw.auditor import main as auditor_main
+
+    _call_legacy_main(auditor_main, tail)
+    return 0
+
+
+def _build_primary_passthrough(subparsers: Any, name: str, help_text: str, runner: Any) -> None:
+    sub = subparsers.add_parser(name, help=help_text, add_help=False)
+    sub.add_argument("rest", nargs=argparse.REMAINDER)
+    sub.set_defaults(func=lambda parsed, _runner=runner: int(_runner(list(parsed.rest)) or 0))
+
+
 def build_parser() -> argparse.ArgumentParser:
-    """Builds central subcommands parser for ctxfw."""
+    """Builds the central subcommand parser for ctxfw (primary commands plus legacy aliases)."""
     parser = argparse.ArgumentParser(
         prog="ctxfw",
-        description=f"ctxfw -- Sovereign Context Firewall & Token Optimization Engine (v{__version__})\n\n"
-                    "Subcommands:\n"
-                    "  install              Install Context Firewall into agentic IDEs & CLI environments\n"
-                    "  init                 Initialize sovereign agentic perimeter, rules, and skills\n"
-                    "  doctor               Run health, stdio isolation, and environment diagnostics\n"
-                    "  mcp                  Start stdio Model Context Protocol server\n"
-                    "  proxy                Launch local perimeter reverse proxy gateway\n"
-                    "  service              Manage background service (Windows sc.exe & systemd)\n"
-                    "  ci                   Run CI/CD PR topological gatekeeper\n"
-                    "  gate                 Run SWE-Gate CI/CD pull request architectural verifier\n"
-                    "  audit                Audit FinOps token savings and telemetry ledger\n"
-                    "  trace                Inspect and verify TraceKit hash-chained audit ledger\n"
-                    "  spec                 Verify specification axioms and negative invariants\n"
-                    "  benchmark            Profile topological AST token reduction and FinOps savings",
+        description=_OVERVIEW.split("\n", 1)[0] + "\n\n"
+        "Primary commands: pack, scan, check, setup, doctor, serve, stats.\n"
+        "Legacy aliases: mcp, proxy, service, ci, gate, audit, trace, spec, benchmark, report, init, install, mode.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("-v", "--version", action="version", version=f"%(prog)s {__version__}")
     subparsers = parser.add_subparsers(dest="command")
 
-    # Subcommand install
-    install_parser = subparsers.add_parser("install", help="Install Context Firewall into agentic IDEs & CLI environments")
+    # Primary commands
+    _build_primary_passthrough(subparsers, "pack", "Compact a file and its local imports into an AST context bundle", handle_pack_command)
+    _build_primary_passthrough(subparsers, "scan", "Screen a file or stdin for prompt injection and hidden Unicode", handle_scan_command)
+    _build_primary_passthrough(subparsers, "check", "Verify specs, diffs, and the audit ledger", handle_check_command)
+    _build_primary_passthrough(subparsers, "setup", "Wire the MCP server into detected coding agents", handle_setup_cli)
+    _build_primary_passthrough(subparsers, "doctor", "Read-only health and isolation diagnostics", run_doctor_cli)
+    _build_primary_passthrough(subparsers, "serve", "Run local servers (mcp, proxy, service)", handle_serve_command)
+    _build_primary_passthrough(subparsers, "stats", "Token savings, benchmarks, and reports", handle_stats_command)
+
+    # Legacy: install
+    install_parser = subparsers.add_parser("install", help="(legacy) Install Context Firewall into agentic IDEs & CLI environments")
     install_parser.add_argument("--claude", action="store_true", help="Zero-touch installation for Claude Code CLI (~/.claude.json) and Claude Desktop")
     install_parser.add_argument("--global", dest="global_install", action="store_true", help="Perform zero-touch onboarding across installed IDEs")
 
@@ -1727,8 +2322,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     install_parser.set_defaults(func=_run_install_dispatch)
 
-    # Subcommand init
-    init_parser = subparsers.add_parser("init", help="Initialize sovereign agentic perimeter, rules, and skills")
+    # Legacy: init
+    init_parser = subparsers.add_parser("init", help="(legacy) Initialize agent rules and skills in a workspace")
     init_parser.add_argument("target_dir", nargs="?", default=None, help="Target directory for workspace perimeter")
     init_parser.add_argument("--claude", action="store_true", help="Zero-touch installation for Claude Code CLI (~/.claude.json) and Claude Desktop")
     init_parser.add_argument("--global", dest="global_init", action="store_true", help="Perform zero-touch onboarding across installed IDEs")
@@ -1750,50 +2345,58 @@ def build_parser() -> argparse.ArgumentParser:
 
     init_parser.set_defaults(func=_run_init_dispatch)
 
-    # Subcommand config
+    # config / mode / report / gate / trace
     config_parser = subparsers.add_parser("config", help="Inspect and mutate dynamic configuration in ~/.ctxfw/config.json")
     config_parser.add_argument("action", nargs="?", default="list", choices=["list", "show", "models", "sync-models", "get", "set"], help="Action: list, show, models, sync-models, get, set")
     config_parser.add_argument("key", nargs="?", default=None, help="Configuration key path (e.g. engine.mode)")
     config_parser.add_argument("value", nargs="?", default=None, help="New value for configuration key")
 
-    # Subcommand mode
     mode_parser = subparsers.add_parser("mode", help="Quick toggle between distance and passthrough modes")
     mode_parser.add_argument("target_mode", nargs="?", default=None, choices=["distance", "passthrough"], help="Operating mode")
 
-    # Subcommand report
     report_parser = subparsers.add_parser("report", help="Generate FinOps ROI telemetry reports")
     report_parser.add_argument("--share", action="store_true", help="Generate shareable sanitized Markdown ROI report")
     report_parser.add_argument("--ci-markdown", action="store_true", help="Generate CI/CD PR dependency and FinOps summary via CIGatekeeper")
     report_parser.add_argument("--export-json", type=str, default=None, help="Export tamper-evident developer JSON snapshot")
-    report_parser.add_argument("--team-merge", nargs="+", default=None, help="Consolidate multiple developer JSON snapshots")
+    report_parser.add_argument("--team-merge", nargs="+", default=None, help="Consolidate multiple developer JSON snapshots (files or directories)")
     report_parser.add_argument("--output", "-o", type=str, default=None, help="Save report to specified output path")
     report_parser.add_argument("--db", type=str, default=None, help="Path to SQLite telemetry database")
 
-    # Subcommand gate
-    gate_parser = subparsers.add_parser("gate", help="Run SWE-Gate CI/CD pull request architectural verifier")
+    gate_parser = subparsers.add_parser("gate", help="Verify a unified diff against architectural constraints (same as: check diff)")
     gate_parser.add_argument("--diff", type=str, default=None, help="Path to unified diff file")
     gate_parser.add_argument("--staged", action="store_true", help="Inspect staged git diff")
     gate_parser.add_argument("--max-cyclomatic-delta", type=int, default=10, help="Max allowed cyclomatic delta")
 
-    # Subcommand trace
-    trace_parser = subparsers.add_parser("trace", help="Inspect and verify TraceKit hash-chained audit ledger")
+    trace_parser = subparsers.add_parser("trace", help="Inspect and verify the hash-chained audit ledger (same as: check ledger)")
     trace_sub = trace_parser.add_subparsers(dest="trace_subcommand")
     trace_verify_parser = trace_sub.add_parser("verify", help="Verify hash chain backward consistency")
     trace_verify_parser.add_argument("--db", type=str, default=None, help="Path to tracekit.db SQLite database")
     trace_verify_parser.add_argument("--session", "-s", type=str, default=None, help="Optional session ID to verify")
+    trace_verify_parser.add_argument("--json", action="store_true", help="Emit JSON")
+    trace_verify_parser.add_argument("--require-non-empty", action="store_true", help="Fail when the ledger has no blocks")
 
     def _run_trace_dispatch(parsed_args: argparse.Namespace) -> int:
         if getattr(parsed_args, "trace_subcommand", None) == "verify":
-            return run_trace_verify(db_path_str=getattr(parsed_args, "db", None), session_id=getattr(parsed_args, "session", None))
+            return run_trace_verify(
+                db_path_str=getattr(parsed_args, "db", None),
+                session_id=getattr(parsed_args, "session", None),
+                as_json=getattr(parsed_args, "json", False),
+                require_non_empty=getattr(parsed_args, "require_non_empty", False),
+            )
         trace_parser.print_help()
         return 0
 
     trace_parser.set_defaults(func=_run_trace_dispatch)
 
-    # Subcomando benchmark
     benchmark.register_parser(subparsers)
 
     return parser
+
+
+_LEGACY_COMMANDS = {
+    "mcp", "proxy", "ci", "gate", "license", "audit", "trace", "init", "install",
+    "service", "spec", "doctor", "benchmark", "config", "mode", "report",
+}
 
 
 def main():
@@ -1803,114 +2406,103 @@ def main():
     except Exception:
         pass
 
-    if any(a in {"-v", "--version"} for a in sys.argv[1:]):
-        parser = build_parser()
-        parser.parse_args(sys.argv[1:])
+    argv = sys.argv[1:]
+    if not argv:
+        safe_write(render_overview(__version__, sys.stdout), sys.stdout)
         return
 
-    if len(sys.argv) > 1 and sys.argv[1] in {"mcp", "proxy", "ci", "gate", "license", "audit", "trace", "init", "install", "service", "spec", "doctor", "benchmark", "config", "mode", "report"}:
-        subcmd = sys.argv[1]
-        if subcmd == "benchmark":
+    first, rest = argv[0], argv[1:]
+
+    if first in {"-v", "--version"}:
+        print(f"ctxfw {__version__}")
+        return
+    if first in {"-h", "--help", "help"}:
+        safe_write(render_overview(__version__, sys.stdout), sys.stdout)
+        return
+
+    # Primary commands
+    if first == "pack":
+        sys.exit(handle_pack_command(rest))
+    if first == "scan":
+        sys.exit(handle_scan_command(rest))
+    if first == "check":
+        sys.exit(handle_check_command(rest))
+    if first == "setup":
+        code = handle_setup_cli(rest)
+        if code != 0:
+            sys.exit(code)
+        return
+    if first == "serve":
+        code = handle_serve_command(rest)
+        if code != 0:
+            sys.exit(code)
+        return
+    if first == "stats":
+        code = handle_stats_command(rest)
+        if code != 0:
+            sys.exit(code)
+        return
+
+    # Legacy aliases and utilities
+    if first in _LEGACY_COMMANDS:
+        if first == "benchmark":
             parser = build_parser()
-            args = parser.parse_args(sys.argv[1:])
-            if hasattr(args, "func"):
-                sys.exit(args.func(args))
+            parsed = parser.parse_args(argv)
+            if hasattr(parsed, "func"):
+                sys.exit(parsed.func(parsed))
             return
-
-        sys.argv.pop(1)
-        if subcmd == "config":
-            sys.exit(handle_config_command(sys.argv[1:]))
-        elif subcmd == "mode":
-            sys.exit(handle_mode_command(sys.argv[1:]))
-        elif subcmd == "report":
-            sys.exit(handle_report_command(sys.argv[1:]))
-        elif subcmd == "gate":
-            sys.exit(handle_gate_command(sys.argv[1:]))
-        elif subcmd == "license":
-            sys.exit(handle_license_command(sys.argv[1:]))
-        elif subcmd == "trace":
-            sys.exit(handle_trace_command(sys.argv[1:]))
-        elif subcmd == "install":
-            code = handle_install_cli(sys.argv[1:])
+        if first == "config":
+            sys.exit(handle_config_command(rest))
+        elif first == "mode":
+            sys.exit(handle_mode_command(rest))
+        elif first == "report":
+            sys.exit(handle_report_command(rest))
+        elif first == "gate":
+            sys.exit(handle_gate_command(rest))
+        elif first == "license":
+            sys.exit(handle_license_command(rest))
+        elif first == "trace":
+            sys.exit(handle_trace_command(rest))
+        elif first == "install":
+            code = handle_install_cli(rest)
             if code != 0:
                 sys.exit(code)
             return
-        elif subcmd == "init":
-            code = handle_init_cli(sys.argv[1:])
+        elif first == "init":
+            code = handle_init_cli(rest)
             if code != 0:
                 sys.exit(code)
             return
-        elif subcmd == "doctor":
-            sys.exit(run_doctor_cli(sys.argv[1:]))
-        elif subcmd == "mcp":
-            if len(sys.argv) > 1 and sys.argv[1] in {"-h", "--help"}:
-                print("usage: ctxfw mcp\n\nStart stdio Model Context Protocol (MCP) server.")
-                return
-            from ctxfw.mcp import main as mcp_main
-            mcp_main()
-        elif subcmd == "proxy":
+        elif first == "doctor":
+            sys.exit(run_doctor_cli(rest))
+        elif first == "mcp":
+            _run_mcp(rest)
+        elif first == "proxy":
             from ctxfw.proxy import main as proxy_main
-            proxy_main()
-        elif subcmd == "ci":
+
+            _call_legacy_main(proxy_main, rest)
+        elif first == "ci":
             from ctxfw.gatekeeper import main as gatekeeper_main
-            gatekeeper_main()
-        elif subcmd == "audit":
+
+            _call_legacy_main(gatekeeper_main, rest)
+        elif first == "audit":
             from ctxfw.auditor import main as auditor_main
-            auditor_main()
-        elif subcmd == "service":
+
+            _call_legacy_main(auditor_main, rest)
+        elif first == "service":
             from ctxfw.service import handle_service_command
-            sys.exit(handle_service_command(sys.argv[1:]))
-        elif subcmd == "spec":
-            sys.exit(handle_spec_command(sys.argv[1:]))
+
+            sys.exit(handle_service_command(rest))
+        elif first == "spec":
+            sys.exit(handle_spec_command(rest))
         return
 
-    # Render classified defense banner on help or default invocation
-    if any(a in {"-h", "--help"} for a in sys.argv[1:]) or len(sys.argv) == 1:
-        from ctxfw.installer import print_defense_banner
-        print_defense_banner()
+    # Shortcut: `ctxfw <file>` (or leading pack flags) behaves like `ctxfw pack <file>`
+    if first.startswith("-") or Path(first).is_file():
+        sys.exit(handle_pack_command(argv))
 
-    # Default delegation to Clipboard CLI (HU-12)
-    parser = argparse.ArgumentParser(
-        prog="ctxfw",
-        description=f"ctxfw -- Sovereign Context Firewall & Token Optimization Engine (v{__version__})\n\n"
-                    "Subcommands:\n"
-                    "  install              Install Context Firewall into agentic IDEs & CLI environments\n"
-                    "  init                 Initialize sovereign agentic perimeter, rules, and skills\n"
-                    "  doctor               Run health, stdio isolation, and environment diagnostics\n"
-                    "  mcp                  Start stdio Model Context Protocol server\n"
-                    "  proxy                Launch local perimeter reverse proxy gateway\n"
-                    "  service              Manage background service (Windows sc.exe & systemd)\n"
-                    "  ci                   Run CI/CD PR topological gatekeeper\n"
-                    "  gate                 Run SWE-Gate CI/CD pull request architectural verifier\n"
-                    "  audit                Audit FinOps token savings and telemetry ledger\n"
-                    "  trace                Inspect and verify TraceKit hash-chained audit ledger\n"
-                    "  spec                 Verify specification axioms and negative invariants\n"
-                    "  benchmark            Profile topological AST token reduction and FinOps savings",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-    )
-    parser.add_argument("-v", "--version", action="version", version=f"%(prog)s {__version__}")
-    parser.add_argument("target_file", nargs="?", default=None, help="Path to the active target file being edited (Distance 0)")
-    parser.add_argument("project_root", nargs="?", default=None, help="Root directory of the project")
-    parser.add_argument("--no-clip", action="store_true", help="Disable automatic copying to system clipboard")
-    parser.add_argument("--output", "-o", default=None, help="Optional markdown output file path")
-    parser.add_argument("--stdout", action="store_true", help="Print raw markdown prompt to stdout")
-    parser.add_argument("--price", type=float, default=3.0, help="Baseline price in USD per 1M tokens")
-
-    args = parser.parse_args()
-
-    if not args.target_file:
-        parser.print_help()
-        sys.exit(1)
-
-    exit_code = run_firewall_cli(
-        target_file_str=args.target_file,
-        project_root_str=args.project_root,
-        copy_clip=not args.no_clip,
-        output_path_str=args.output,
-        print_stdout=args.stdout,
-        price_per_million=args.price,
-    )
-    sys.exit(exit_code)
+    sys.stderr.write(f"[ERROR] Unknown command or file: {first}\nRun 'ctxfw --help' to see the available commands.\n")
+    sys.exit(2)
 
 
 app = main
@@ -1946,6 +2538,13 @@ __all__ = [
     "handle_license_command",
     "handle_trace_command",
     "run_trace_verify",
+    "handle_setup_cli",
+    "handle_pack_command",
+    "handle_scan_command",
+    "handle_check_command",
+    "handle_serve_command",
+    "handle_stats_command",
+    "auto_detect_project_root",
     "main",
 ]
 
