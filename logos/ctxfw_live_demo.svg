@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 636" width="100%" role="img" aria-label="ctxfw v4.3.0 live terminal demo: pre-ingestion prompt-injection scan, AST context compaction, spec sieve, and local diff gate">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#090B0E"/>
+      <stop offset="100%" stop-color="#0D1219"/>
+    </linearGradient>
+    <pattern id="engGrid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="0.9" fill="#94A3B8" opacity="0.06"/>
+    </pattern>
+    <clipPath id="frameClip">
+      <rect width="960" height="636" rx="14" ry="14"/>
+    </clipPath>
+    <style>
+      .mono {
+        font-family: 'JetBrains Mono', 'Fira Code', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+        font-size: 12.5px;
+      }
+      .logo {
+        font-family: 'JetBrains Mono', 'Fira Code', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+        font-size: 12px;
+      }
+      .title {
+        font-family: 'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        font-size: 12.5px;
+        font-weight: 600;
+      }
+      .pill {
+        font-family: 'JetBrains Mono', Consolas, monospace;
+        font-size: 10.5px;
+        font-weight: 700;
+      }
+      .foot {
+        font-family: 'JetBrains Mono', Consolas, monospace;
+        font-size: 11px;
+      }
+      .cursor {
+        animation: blink 1.1s steps(1, end) infinite;
+      }
+      @keyframes blink {
+        0%, 49% { opacity: 1; }
+        50%, 100% { opacity: 0; }
+      }
+      .B0{opacity:0;animation:K0 16.0s linear infinite}@keyframes K0{0%,3.4%{opacity:0}4.0%,94%{opacity:1}97.5%,100%{opacity:0}}.B1{opacity:0;animation:K1 16.0s linear infinite}@keyframes K1{0%,8.4%{opacity:0}9.0%,94%{opacity:1}97.5%,100%{opacity:0}}.B2{opacity:0;animation:K2 16.0s linear infinite}@keyframes K2{0%,12.4%{opacity:0}13.0%,94%{opacity:1}97.5%,100%{opacity:0}}.B3{opacity:0;animation:K3 16.0s linear infinite}@keyframes K3{0%,19.4%{opacity:0}20.0%,94%{opacity:1}97.5%,100%{opacity:0}}.B4{opacity:0;animation:K4 16.0s linear infinite}@keyframes K4{0%,24.4%{opacity:0}25.0%,94%{opacity:1}97.5%,100%{opacity:0}}.B5{opacity:0;animation:K5 16.0s linear infinite}@keyframes K5{0%,28.4%{opacity:0}29.0%,94%{opacity:1}97.5%,100%{opacity:0}}.B6{opacity:0;animation:K6 16.0s linear infinite}@keyframes K6{0%,32.4%{opacity:0}33.0%,94%{opacity:1}97.5%,100%{opacity:0}}.B7{opacity:0;animation:K7 16.0s linear infinite}@keyframes K7{0%,36.9%{opacity:0}37.5%,94%{opacity:1}97.5%,100%{opacity:0}}.B8{opacity:0;animation:K8 16.0s linear infinite}@keyframes K8{0%,43.4%{opacity:0}44.0%,94%{opacity:1}97.5%,100%{opacity:0}}.B9{opacity:0;animation:K9 16.0s linear infinite}@keyframes K9{0%,48.4%{opacity:0}49.0%,94%{opacity:1}97.5%,100%{opacity:0}}.B10{opacity:0;animation:K10 16.0s linear infinite}@keyframes K10{0%,52.9%{opacity:0}53.5%,94%{opacity:1}97.5%,100%{opacity:0}}.B11{opacity:0;animation:K11 16.0s linear infinite}@keyframes K11{0%,59.4%{opacity:0}60.0%,94%{opacity:1}97.5%,100%{opacity:0}}.B12{opacity:0;animation:K12 16.0s linear infinite}@keyframes K12{0%,63.9%{opacity:0}64.5%,94%{opacity:1}97.5%,100%{opacity:0}}.B13{opacity:0;animation:K13 16.0s linear infinite}@keyframes K13{0%,67.4%{opacity:0}68.0%,94%{opacity:1}97.5%,100%{opacity:0}}
+    </style>
+  </defs>
+
+  <g clip-path="url(#frameClip)">
+    <!-- Canvas -->
+    <rect width="960" height="636" fill="url(#bgGrad)"/>
+    <rect width="960" height="636" fill="url(#engGrid)"/>
+
+    <!-- Window Header -->
+    <rect x="0" y="0" width="960" height="42" fill="#12171F"/>
+    <line x1="0" y1="42" x2="960" y2="42" stroke="#263040" stroke-width="1"/>
+    <circle cx="22" cy="21" r="6" fill="#FF5F56"/>
+    <circle cx="42" cy="21" r="6" fill="#FFBD2E"/>
+    <circle cx="62" cy="21" r="6" fill="#27C93F"/>
+    <text x="480" y="25" text-anchor="middle" fill="#94A3B8" class="title">ctxfw v4.3.0 — local context firewall &amp; AST pruner · zero egress</text>
+    <rect x="836" y="11" width="104" height="20" rx="5" fill="#062E24" stroke="#00F59B" stroke-width="0.9"/>
+    <circle cx="850" cy="21" r="3.2" fill="#00F59B"/>
+    <text x="860" y="24.8" fill="#F3F6FA" class="pill">0 B EGRESS</text>
+
+    <!-- Always-Visible Gradient Hero Logo -->
+    <g class="logo">
+    <text x="28" y="74" xml:space="preserve"><tspan fill="#00F59B">  ██████╗████████╗██╗  ██╗███████╗██╗    ██╗</tspan></text>
+    <text x="28" y="90" xml:space="preserve"><tspan fill="#00F0B5"> ██╔════╝╚══██╔══╝╚██╗██╔╝██╔════╝██║    ██║</tspan></text>
+    <text x="28" y="106" xml:space="preserve"><tspan fill="#00E8CE"> ██║        ██║    ╚███╔╝ █████╗  ██║ █╗ ██║</tspan></text>
+    <text x="28" y="122" xml:space="preserve"><tspan fill="#00D2FF"> ██║        ██║    ██╔██╗ ██╔══╝  ██║███╗██║</tspan></text>
+    <text x="28" y="138" xml:space="preserve"><tspan fill="#18C4F8"> ╚██████╗   ██║   ██╔╝ ██╗██║     ╚███╔███╔╝</tspan></text>
+    <text x="28" y="154" xml:space="preserve"><tspan fill="#38BDF8">  ╚═════╝   ╚═╝   ╚═╝  ╚═╝╚═╝      ╚══╝╚══╝</tspan>  <tspan fill="#F3F6FA" font-weight="700">v4.3.0</tspan></text>
+      <text x="28" y="176" fill="#94A3B8" xml:space="preserve">  Local context firewall &amp; AST pruner · Zero egress · Apache-2.0</text>
+    </g>
+    <line x1="28" y1="190" x2="932" y2="190" stroke="#263040" stroke-width="1"/>
+
+    <!-- Animated CLI Beats -->
+    <g class="mono">
+    <text x="28" y="216" class="B0" xml:space="preserve"><tspan fill="#00F59B" font-weight="700">$ </tspan><tspan fill="#F3F6FA" font-weight="700">ctxfw scan untrusted_tool_output.txt</tspan></text>
+    <text x="28" y="238" class="B1" xml:space="preserve"><tspan fill="#94A3B8">  Verdict:   </tspan><tspan fill="#F87171" font-weight="700">QUARANTINE_TOOL</tspan><tspan fill="#94A3B8"> (risk 1.00)  ·  </tspan><tspan fill="#00D2FF" font-weight="700">0.87 ms P50</tspan><tspan fill="#94A3B8">  ·  </tspan><tspan fill="#00F59B" font-weight="700">0 B egress</tspan></text>
+    <text x="28" y="258" class="B2" xml:space="preserve"><tspan fill="#94A3B8">  Findings:  </tspan><tspan fill="#FF6B2B" font-weight="700">2 [ROLE_OVERRIDE, SHELL_COMMAND]</tspan><tspan fill="#94A3B8">  (exit 1; --strip / --sarif)</tspan></text>
+    <text x="28" y="296" class="B3" xml:space="preserve"><tspan fill="#00F59B" font-weight="700">$ </tspan><tspan fill="#F3F6FA" font-weight="700">ctxfw pack src/ctxfw/__init__.py</tspan></text>
+    <text x="28" y="318" class="B4" xml:space="preserve"><tspan fill="#00D2FF" font-weight="700">  D0  </tspan><tspan fill="#F3F6FA">src/ctxfw/__init__.py      </tspan><tspan fill="#94A3B8">FULL       </tspan><tspan fill="#CBD5E1">682 -&gt; 682 tok   </tspan><tspan fill="#00F59B" font-weight="700">(100% intact)</tspan></text>
+    <text x="28" y="338" class="B5" xml:space="preserve"><tspan fill="#00D2FF" font-weight="700">  D1  </tspan><tspan fill="#CBD5E1">src/ctxfw/cli/main.py      </tspan><tspan fill="#94A3B8">INTERFACE  </tspan><tspan fill="#CBD5E1">27,622 -&gt; 3,266  </tspan><tspan fill="#00F59B" font-weight="700">(-88.2%)</tspan></text>
+    <text x="28" y="358" class="B6" xml:space="preserve"><tspan fill="#00D2FF" font-weight="700">  D1  </tspan><tspan fill="#CBD5E1">src/ctxfw/config.py        </tspan><tspan fill="#94A3B8">INTERFACE  </tspan><tspan fill="#CBD5E1">3,670 -&gt; 1,450   </tspan><tspan fill="#00F59B" font-weight="700">(-60.5%)</tspan></text>
+    <text x="28" y="378" class="B7" xml:space="preserve"><tspan fill="#F3F6FA" font-weight="700">  TOTAL  </tspan><tspan fill="#94A3B8">80-module core: </tspan><tspan fill="#00F59B" font-weight="700">-70.4% AST tokens pruned</tspan><tspan fill="#94A3B8">  ·  clipboard untouched</tspan></text>
+    <text x="28" y="416" class="B8" xml:space="preserve"><tspan fill="#00F59B" font-weight="700">$ </tspan><tspan fill="#F3F6FA" font-weight="700">ctxfw check spec SPEC.axioms.md &amp;&amp; ctxfw check diff --staged</tspan></text>
+    <text x="28" y="438" class="B9" xml:space="preserve"><tspan fill="#00F59B" font-weight="700">  [PASS] </tspan><tspan fill="#F3F6FA" font-weight="700">Spec Sieve  </tspan><tspan fill="#00D2FF" font-weight="700">ACI 1.0000</tspan><tspan fill="#94A3B8">  ·  86 negative invariants  ·  Bounds/FSM/Proof</tspan></text>
+    <text x="28" y="458" class="B10" xml:space="preserve"><tspan fill="#00F59B" font-weight="700">  [PASS] </tspan><tspan fill="#F3F6FA" font-weight="700">Diff Gate   </tspan><tspan fill="#00F59B" font-weight="700">ALLOW_MERGE</tspan><tspan fill="#94A3B8">  ·  0 type-ignore  ·  0 banned imports</tspan></text>
+    <text x="28" y="496" class="B11" xml:space="preserve"><tspan fill="#00F59B" font-weight="700">$ </tspan><tspan fill="#F3F6FA" font-weight="700">ctxfw doctor</tspan></text>
+    <text x="28" y="518" class="B12" xml:space="preserve"><tspan fill="#00F59B" font-weight="700">  [PASS] </tspan><tspan fill="#CBD5E1">Python 3.10-3.13  ·  Pure MCP stdio JSON-RPC  ·  SQLite WAL intact</tspan></text>
+    <text x="28" y="538" class="B13" xml:space="preserve"><tspan fill="#00F59B" font-weight="700">  [HEALTHY] [ATTESTED]  </tspan><tspan fill="#F3F6FA" font-weight="700">787/787 offline tests</tspan><tspan fill="#94A3B8">  ·  </tspan><tspan fill="#00D2FF" font-weight="700">io.github.heuristicolab/ctxfw@4.3.0</tspan></text>
+      <text x="28" y="576" class="B13" xml:space="preserve"><tspan fill="#00F59B" font-weight="700">$ </tspan><tspan fill="#00F59B" class="cursor">█</tspan></text>
+    </g>
+
+    <!-- Bottom Status Strip -->
+    <rect x="0" y="601" width="960" height="35" fill="#12171F"/>
+    <line x1="0" y1="601" x2="960" y2="601" stroke="#263040" stroke-width="1"/>
+    <text x="28" y="623" class="foot" xml:space="preserve"><tspan fill="#00D2FF" font-weight="700">pip install ctxfw</tspan><tspan fill="#94A3B8">  ·  ctxfw setup --dry-run</tspan></text>
+    <text x="932" y="623" text-anchor="end" class="foot" xml:space="preserve"><tspan fill="#00F59B">MCP stdio</tspan><tspan fill="#94A3B8"> · 5 tools (&lt;6.5 KB) · Apache-2.0</tspan></text>
+  </g>
+
+  <!-- Crisp Outer Border -->
+  <rect x="0.75" y="0.75" width="958.5" height="634.5" rx="13.5" ry="13.5" fill="none" stroke="#263040" stroke-width="1.5"/>
+</svg>
