@@ -166,5 +166,6 @@ docs/benchmarks/D3_EMPIRICAL_BENCHMARK_REPORT.md -text
 docs/benchmarks/SECURITY_VS_CLOUD_WAFS.md -text
 docs/benchmarks/TRILOGY_EMPIRICAL_BENCHMARK.md -text
 docs/benchmarks/ZULIP_MONOLITH_AB.md -text
+logos/ctxfw_live_demo.svg -text
 logos/ctxfw_v411_live_demo.svg -text
 

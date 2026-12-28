@@ -29,7 +29,7 @@ No cloud proxy · No vector DB · No telemetry · Pure local stdio
 [Quickstart](#quickstart) • [How It Works](#how-it-works) • [Empirical Benchmarks](#empirical-benchmarks) • [MCP & CLI Reference](#mcp-tools-and-cli-reference) • [Architecture](#architecture) • [Editions](#editions-and-enterprise) • [Docs Index](https://github.com/heuristicolab/ctxfw/blob/main/docs/README.md) • [Changelog](https://github.com/heuristicolab/ctxfw/blob/main/CHANGELOG.md)
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/heuristicolab/ctxfw/main/logos/ctxfw_v411_live_demo.svg" alt="ctxfw live terminal demo — pre-ingestion prompt-injection gate, AST context pruner, and CI diff gate" width="100%">
+  <img src="https://raw.githubusercontent.com/heuristicolab/ctxfw/main/logos/ctxfw_live_demo.svg" alt="ctxfw v4.3.0 live terminal demo — pre-ingestion prompt-injection scan, AST context compaction, and local diff gate" width="100%">
 </p>
 
 </div>
