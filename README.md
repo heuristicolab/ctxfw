@@ -174,7 +174,9 @@ Seven commands cover day-to-day use; older names (`init`, `install`, `mcp`, `pro
 npx -y skills add heuristicolab/ctxfw --skill ctxfw
 ```
 
-- **Skill & Starter Templates:** [skills/ctxfw/SKILL.md](https://github.com/heuristicolab/ctxfw/blob/main/skills/ctxfw/SKILL.md) (with starter `SPEC.axioms.md` briefs for `api-backend`, `payments-ledger`, and `mcp-tool-wrapper` in [skills/ctxfw/templates/](https://github.com/heuristicolab/ctxfw/tree/main/skills/ctxfw/templates)).
+- **Works with any `SKILL.md` agent:** Claude Code, Codex, Gemini CLI, Cursor, Windsurf, GitHub Copilot, and Antigravity (exact install paths in [skills/ctxfw/SKILL.md](https://github.com/heuristicolab/ctxfw/blob/main/skills/ctxfw/SKILL.md)).
+- **Ask your agent in plain English:** *"pack this file with ctxfw"*, *"scan this text for prompt injection"*, *"check my diff before commit"*, or *"verify SPEC.axioms.md"*.
+- **Starter Templates:** `SPEC.axioms.md` briefs for `api-backend`, `payments-ledger`, and `mcp-tool-wrapper` in [skills/ctxfw/templates/](https://github.com/heuristicolab/ctxfw/tree/main/skills/ctxfw/templates).
 - **Standards & Registries:** [OWASP DevSecOps Guideline](https://github.com/OWASP/DevSecOpsGuideline/blob/master/current-version/2-Process/2-2-Develop/2-2-5-AI-Agent-and-MCP-Security.md#open-source) · [Official Anthropic MCP Registry (`io.github.heuristicolab/ctxfw`)](https://registry.modelcontextprotocol.io/v0/servers?search=ctxfw) · [Glama MCP (`Grade A`)](https://glama.ai/mcp/servers/heuristicolab/ctxfw) · [Skills Directory](https://www.skillsdirectory.com/authors/heuristicolab) · [MCPMarket](https://mcpmarket.com/server/ctxfw) · [PulseMCP](https://www.pulsemcp.com/servers?q=ctxfw) · [DevList](https://devlist.app/listings/ctxfw-context-firewall).
 
 ---
